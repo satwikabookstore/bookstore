@@ -121,7 +121,7 @@ function Newsletter() {
         className="mt-6 flex flex-col gap-2 sm:flex-row"
         onSubmit={(e) => {
           e.preventDefault();
-          if (!emailSchema.safeParse(email).success) return toast.error("Please enter a valid email");
+          if (!emailSchema.safeParse(email).success) { toast.error("Please enter a valid email"); return; }
           toast.success("You're on the list");
           setEmail("");
         }}

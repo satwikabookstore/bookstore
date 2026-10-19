@@ -54,7 +54,7 @@ function Checkout() {
   const submit = (e: React.FormEvent) => {
     e.preventDefault();
     const res = schema.safeParse(form);
-    if (!res.success) return toast.error(res.error.issues[0].message);
+    if (!res.success) { toast.error(res.error.issues[0]?.message ?? "Please check the form"); return; }
     const order = {
       number: `SN-${Date.now().toString().slice(-6)}`,
       email: res.data.email,

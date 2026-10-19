@@ -25,7 +25,7 @@ function Contact() {
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         const r = schema.safeParse(f);
-        if (!r.success) return toast.error(r.error.issues[0].message);
+        if (!r.success) { toast.error(r.error.issues[0]?.message ?? "Please check the form"); return; }
         toast.success("Message sent — we'll be in touch soon.");
         setF({ name: "", email: "", message: "" });
       }}>
