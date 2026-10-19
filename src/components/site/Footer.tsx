@@ -1,4 +1,4 @@
-import { Link } from "@tanstack/react-router";
+import { Link, type LinkProps } from "@tanstack/react-router";
 import { Lock } from "lucide-react";
 import { PaymentIcons } from "./PaymentIcons";
 
@@ -30,7 +30,7 @@ export function Footer() {
   );
 }
 
-function FooterCol({ title, links }: { title: string; links: [string, string][] }) {
+function FooterCol({ title, links }: { title: string; links: [NonNullable<LinkProps["to"]>, string][] }) {
   return (
     <div>
       <p className="eyebrow">{title}</p>
