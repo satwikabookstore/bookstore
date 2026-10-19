@@ -40,9 +40,9 @@ function ProductPage() {
   const navigate = useNavigate();
   const [img, setImg] = useState(0);
   const [zoom, setZoom] = useState<{ x: number; y: number } | null>(null);
-  const [finish, setFinish] = useState(p.finishes[0]);
-  const [style, setStyle] = useState(p.styles[0]);
-  const [length, setLength] = useState(p.lengths[0]);
+  const [finish, setFinish] = useState(p.finishes[0] ?? "gold");
+  const [style, setStyle] = useState(p.styles[0] ?? "");
+  const [length, setLength] = useState(p.lengths[0] ?? "");
   const [qty, setQty] = useState(1);
   const [reviews, setReviews] = useState<Review[]>(p.reviews);
 
@@ -113,14 +113,13 @@ function ProductPage() {
           </ul>
 
           <Accordion type="multiple" className="mt-8 border-t">
-            {[
-              ["Size & fit", "Lengths are measured end to end including clasp. 16\" sits at the collarbone, 18\" just below, 20\" mid-chest. Every chain includes a 2\" extender."],
+            {([              ["Size & fit", "Lengths are measured end to end including clasp. 16\" sits at the collarbone, 18\" just below, 20\" mid-chest. Every chain includes a 2\" extender."],
               ["Care", "Waterproof and sweat-proof. Wipe with a soft cloth to restore shine. Avoid harsh chemicals and store in the pouch provided."],
               ["Shipping", "Free tracked shipping on orders over $75. Orders ship within 1–2 business days; delivery 3–7 days domestic, 7–14 international."],
               ["Returns", "Returns accepted within 30 days of delivery in original condition for a full refund."],
               ["Will it tarnish?", "Our PVD plating is bonded at a molecular level and built to resist tarnish with daily wear."],
               ["Is it safe for sensitive skin?", "Yes — nickel-free, lead-free and hypoallergenic."],
-            ].map(([q, a]) => (
+            ] as [string, string][]).map(([q, a]) => (
               <AccordionItem key={q} value={q}>
                 <AccordionTrigger className="font-serif text-lg font-normal">{q}</AccordionTrigger>
                 <AccordionContent className="text-muted-foreground">{a}</AccordionContent>
@@ -187,7 +186,7 @@ function Reviews({ reviews, onAdd }: { reviews: Review[]; onAdd: (r: Review) => 
           <form className="mt-10 space-y-3" onSubmit={(e) => {
             e.preventDefault();
             const res = reviewSchema.safeParse(form);
-            if (!res.success) return toast.error(res.error.issues[0].message);
+            if (!res.success) { toast.error(res.error.issues[0]?.message ?? "Please check the form"); return; }
             onAdd({ id: crypto.randomUUID(), ...res.data, date: new Date().toISOString().slice(0, 10), verified: false, photo });
             setForm({ name: "", title: "", body: "", rating: 5 }); setPhoto(undefined);
             toast.success("Thanks! Your review will appear after moderation.");

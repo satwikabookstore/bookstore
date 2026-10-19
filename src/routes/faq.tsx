@@ -8,7 +8,7 @@ export const Route = createFileRoute("/faq")({
   component: Faq,
 });
 
-const faqs = [
+const faqs: [string, string][] = [
   ["What are your necklaces made of?", "316L stainless steel with 18k gold PVD plating (gold finish) or a polished natural finish (silver)."],
   ["Can I shower or swim with them?", "Yes. They're waterproof and resist tarnish from water, sweat and perfume."],
   ["Are they hypoallergenic?", "Yes — nickel-free and lead-free, suitable for sensitive skin."],

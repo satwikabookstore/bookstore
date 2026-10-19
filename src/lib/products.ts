@@ -18,7 +18,7 @@ export interface Review {
   body: string;
   date: string;
   verified: boolean;
-  photo?: string;
+  photo?: string | undefined;
 }
 
 export interface Product {
