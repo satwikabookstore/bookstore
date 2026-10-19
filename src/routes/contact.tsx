@@ -1,0 +1,39 @@
+import { createFileRoute } from "@tanstack/react-router";
+import { useState } from "react";
+import { toast } from "sonner";
+import { z } from "zod";
+import { Button } from "@/components/ui/button";
+import { PageHeader } from "@/components/site/bits";
+import { staticHead } from "@/lib/static-head";
+
+export const Route = createFileRoute("/contact")({
+  head: staticHead("Contact", "Get in touch with the Snacelace team — we reply within one business day."),
+  component: Contact,
+});
+
+const schema = z.object({
+  name: z.string().trim().min(1, "Name is required").max(100),
+  email: z.string().trim().email("Enter a valid email").max(255),
+  message: z.string().trim().min(1, "Message is required").max(1000),
+});
+
+function Contact() {
+  const [f, setF] = useState({ name: "", email: "", message: "" });
+  return (
+    <div className="mx-auto max-w-xl px-4">
+      <PageHeader title="Contact us">We reply within one business day.<br />hello@snacelace.com · Mon–Fri, 9am–5pm</PageHeader>
+      <form className="space-y-3" onSubmit={(e) => {
+        e.preventDefault();
+        const r = schema.safeParse(f);
+        if (!r.success) return toast.error(r.error.issues[0].message);
+        toast.success("Message sent — we'll be in touch soon.");
+        setF({ name: "", email: "", message: "" });
+      }}>
+        <input maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Name" className="h-12 w-full border bg-card px-4 text-sm" />
+        <input type="email" maxLength={255} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="Email" className="h-12 w-full border bg-card px-4 text-sm" />
+        <textarea maxLength={1000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder="How can we help?" className="min-h-36 w-full border bg-card p-4 text-sm" />
+        <Button variant="ink" size="lg" className="w-full" type="submit">Send message</Button>
+      </form>
+    </div>
+  );
+}
