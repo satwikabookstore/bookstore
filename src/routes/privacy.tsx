@@ -12,7 +12,7 @@ export const Route = createFileRoute("/privacy")({
         <h2>Information we collect</h2><p>Name, email, shipping address and order details you provide at checkout. Payment details are handled by our payment providers and never stored on our servers.</p>
         <h2>How we use it</h2><ul><li>To fulfil and deliver your orders</li><li>To send order updates</li><li>To send marketing emails, only if you opt in</li></ul>
         <h2>Cookies</h2><p>We use essential cookies to run the store, and optional analytics cookies only with your consent.</p>
-        <h2>Your rights</h2><p>You can request access to, correction of, or deletion of your data at any time by emailing hello@snacelace.com.</p>
+        <h2>Your rights</h2><p>You can request access to, correction of, or deletion of your data at any time via the Contact page.</p>
       </Prose>
     </>
   ),

@@ -1,0 +1,650 @@
+import "dotenv/config";
+import crypto from "node:crypto";
+import cors from "cors";
+import express from "express";
+import Razorpay from "razorpay";
+import { createOrder, markPaidIdempotent, updateOrder, findByGatewayOrderId } from "./orders.js";
+import { createPayPalOrder, capturePayPalOrder } from "./paypal.js";
+import { computeCartFromDb, listProducts } from "./productStore.js";
+import { confirmationCopy } from "./codPricing.js";
+import { prepareIndiaCheckout, previewIndiaCheckout } from "./checkoutPricing.js";
+import { getSettings, publicCodSettings } from "./settingsStore.js";
+import {
+  applyCarrierOutcome,
+  attachRazorpayOrderId,
+  createCheckoutOrder,
+  expireAdvanceOrders,
+  findByIdempotencyKey,
+  findOrderByAwb,
+  findOrderByShiprocketId,
+  markOrderPaidIdempotent,
+  publicOrderNumber,
+  trackOrder,
+} from "./orderStore.js";
+import { adminRouter } from "./adminRoutes.js";
+import { hasSupabase } from "./supabase.js";
+import { listPublishedReviews, reviewStats } from "./reviewStore.js";
+import {
+  freeShippingThresholdPaise,
+  hasDelhivery,
+  mapDelhiveryStatus,
+  parseWebhookPayload,
+  verifyWebhookToken,
+} from "./delhivery.js";
+import { quoteShipping, refreshTracking, syncOpenShipments } from "./shippingService.js";
+
+const rateHits = new Map();
+function rateLimit(ip, limit = 20, windowMs = 60_000) {
+  const now = Date.now();
+  const hits = (rateHits.get(ip) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= limit) return false;
+  hits.push(now);
+  rateHits.set(ip, hits);
+  return true;
+}
+
+const orderHits = new Map();
+function orderRateLimit(ip, limit = 8, windowMs = 60_000) {
+  const now = Date.now();
+  const hits = (orderHits.get(ip) || []).filter((t) => now - t < windowMs);
+  if (hits.length >= limit) return false;
+  hits.push(now);
+  orderHits.set(ip, hits);
+  return true;
+}
+
+const PORT = Number(process.env.PORT) || 5000;
+const app = express();
+
+app.use(
+  cors({
+    origin: ["http://localhost:5173", "http://127.0.0.1:5173"],
+    methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
+    allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
+  }),
+);
+
+function requireRazorpay() {
+  const key_id = process.env.RAZORPAY_KEY_ID;
+  const key_secret = process.env.RAZORPAY_KEY_SECRET;
+  if (!key_id || !key_secret) {
+    const err = new Error("Razorpay keys not configured");
+    err.status = 500;
+    throw err;
+  }
+  return new Razorpay({ key_id, key_secret });
+}
+
+// --- Webhook MUST use raw body, mounted before express.json() ---
+app.post(
+  "/api/razorpay/webhook",
+  express.raw({ type: "application/json" }),
+  async (req, res) => {
+    try {
+      const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+      if (!secret || secret === "replace_me") {
+        return res.status(500).json({ ok: false, error: "RAZORPAY_WEBHOOK_SECRET missing" });
+      }
+
+      const signature = req.headers["x-razorpay-signature"];
+      if (!signature || typeof signature !== "string") {
+        return res.status(400).json({ ok: false, error: "Missing x-razorpay-signature" });
+      }
+
+      const rawBody = Buffer.isBuffer(req.body) ? req.body : Buffer.from(req.body ?? "");
+      const expected = crypto.createHmac("sha256", secret).update(rawBody).digest("hex");
+
+      const a = Buffer.from(expected);
+      const b = Buffer.from(signature);
+      if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) {
+        return res.status(400).json({ ok: false, error: "Invalid webhook signature" });
+      }
+
+      const event = JSON.parse(rawBody.toString("utf8"));
+
+      if (event.event === "payment.captured") {
+        const payment = event.payload?.payment?.entity;
+        if (!payment) {
+          return res.status(400).json({ ok: false, error: "Missing payment entity" });
+        }
+
+        const result = await markOrderPaidIdempotent({
+          razorpayOrderId: payment.order_id,
+          razorpayPaymentId: payment.id,
+          amountPaise: Number(payment.amount),
+        });
+
+        // Keep legacy JSON ledger in sync
+        markPaidIdempotent({
+          gateway: "razorpay",
+          orderId: payment.order_id ?? null,
+          paymentId: payment.id,
+          amount: payment.amount,
+          currency: payment.currency ?? "INR",
+        });
+
+        return res.json({
+          ok: true,
+          alreadyPaid: result.alreadyPaid,
+          orderId: result.order?.id ?? null,
+          status: result.order?.payment_status ?? null,
+        });
+      }
+
+      return res.json({ ok: true, ignored: event.event });
+    } catch (err) {
+      console.error("[razorpay/webhook]", err);
+      return res.status(500).json({ ok: false, error: "Webhook handler failed" });
+    }
+  },
+);
+
+app.use(express.json({ limit: "2mb" }));
+
+app.get("/api/health", (_req, res) => {
+  res.json({
+    ok: true,
+    mode: "test/sandbox",
+    supabase: hasSupabase(),
+    delhivery: hasDelhivery(),
+    delhiveryEnv: process.env.DELHIVERY_ENV || "staging",
+    freeShippingThresholdPaise: freeShippingThresholdPaise(),
+  });
+});
+
+/** Public shipping quote — pincode serviceability and invoice charge. */
+app.get("/api/shipping/rates", async (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!rateLimit(ip)) {
+    return res.status(429).json({ ok: false, serviceable: false, error: "Too many rate checks. Try again in a minute." });
+  }
+  try {
+    const pincode = String(req.query.pincode || "").trim();
+    const weight = Number(req.query.weight) || 0.2;
+    const weightGrams = weight < 20 ? Math.round(weight * 1000) : Math.round(weight);
+    const cartSubtotalPaise = Number(req.query.subtotal_paise) || 0;
+    const quote = await quoteShipping({
+      pincode,
+      weightGrams,
+      cartSubtotalPaise,
+    });
+    res.json(quote);
+  } catch (err) {
+    console.error("[shipping/rates]", err.message || "failed");
+    res.status(err.status || 500).json({
+      ok: false,
+      serviceable: false,
+      error: err.message || "Could not fetch shipping rates",
+    });
+  }
+});
+
+/** Checkout quote priced from the database. Client amounts are ignored. */
+app.post("/api/shipping/rates", async (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!rateLimit(ip)) {
+    return res.status(429).json({ ok: false, serviceable: false, error: "Too many rate checks. Try again in a minute." });
+  }
+  try {
+    const quote = await previewIndiaCheckout(req.body ?? {});
+    res.json(quote);
+  } catch (err) {
+    console.error("[shipping/rates]", err.message || "failed");
+    res.status(err.status || 500).json({
+      ok: false,
+      serviceable: false,
+      error: err.message || "Could not fetch shipping rates",
+    });
+  }
+});
+
+app.get("/api/settings/cod", async (_req, res) => {
+  try {
+    const settings = await getSettings();
+    res.json({ ok: true, ...publicCodSettings(settings) });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: "Could not load settings" });
+  }
+});
+
+/** Delhivery tracking webhook — token checked, status update is idempotent. */
+app.post("/api/shipping/webhook", async (req, res) => {
+  try {
+    if (!verifyWebhookToken(req)) {
+      return res.status(401).json({ ok: false, error: "Invalid webhook token" });
+    }
+    const parsed = parseWebhookPayload(req.body);
+    const nextStatus = mapDelhiveryStatus(parsed.status, parsed.statusType);
+    if (!nextStatus) {
+      return res.json({ ok: true, ignored: true, reason: "unmapped status" });
+    }
+
+    let order = null;
+    if (parsed.awb) order = await findOrderByAwb(parsed.awb);
+    if (!order && parsed.orderId) order = await findOrderByShiprocketId(parsed.orderId);
+
+    if (!order) {
+      return res.json({ ok: true, ignored: true, reason: "order not found" });
+    }
+
+    const settings = await getSettings();
+    const result = await applyCarrierOutcome(order, nextStatus, { refundOnRto: settings.cod_refund_on_rto });
+    return res.json({
+      ok: true,
+      changed: result.changed,
+      order_id: order.id,
+      order_status: result.order.order_status,
+    });
+  } catch (err) {
+    console.error("[shipping/webhook]", err.message || "failed");
+    res.status(500).json({ ok: false, error: "Webhook processing failed" });
+  }
+});
+
+/** Public catalog — active products only (DB or local seed). */
+app.get("/api/products", async (_req, res) => {
+  try {
+    const products = await listProducts({ includeInactive: false });
+    res.json({
+      ok: true,
+      products: products.map((p) => ({
+        id: p.id,
+        slug: p.slug,
+        name: p.name,
+        description: p.description,
+        tagline: p.tagline,
+        price_paise: p.price_paise,
+        amountInrPaise: p.price_paise,
+        amountUsd: p.amountUsd,
+        priceUsd: p.priceUsd,
+        stock: p.stock,
+        category: p.category,
+        image_url: p.image_url,
+        images: p.images,
+        finishes: p.finishes,
+        styles: p.styles,
+        lengths: p.lengths,
+        weight_grams: p.weight_grams,
+        length: p.length,
+        breadth: p.breadth,
+        height: p.height,
+        active: p.active,
+        rating: p.rating,
+        reviews: p.reviews,
+        benefits: p.benefits,
+        highlight: p.highlight,
+      })),
+    });
+  } catch (err) {
+    console.error("[products]", err);
+    res.status(500).json({ ok: false, error: "Failed to list products" });
+  }
+});
+
+app.get("/api/products/:slug", async (req, res) => {
+  try {
+    const products = await listProducts({ includeInactive: false });
+    const product = products.find((p) => p.slug === req.params.slug);
+    if (!product) return res.status(404).json({ ok: false, error: "Not found" });
+    res.json({ ok: true, product });
+  } catch (err) {
+    res.status(500).json({ ok: false, error: err.message });
+  }
+});
+
+/** Public reviews — published + permission only */
+app.get("/api/reviews", async (_req, res) => {
+  try {
+    const reviews = await listPublishedReviews();
+    const stats = reviewStats(reviews);
+    res.json({ ok: true, reviews, ...stats });
+  } catch (err) {
+    console.error("[reviews]", err);
+    res.status(500).json({ ok: false, error: "Failed to list reviews" });
+  }
+});
+
+app.use("/api/admin", adminRouter);
+
+/** Persist a checkout order (UPI / QR) into Supabase or local store. */
+app.post("/api/checkout/order", async (req, res) => {
+  try {
+    const body = req.body ?? {};
+    const customer = body.customer ?? {};
+    const address = body.address ?? {};
+    const totals = await computeCartFromDb(body);
+    const storeOrder = await createCheckoutOrder({
+      customer: {
+        name: customer.name || body.name,
+        phone: customer.phone || body.phone,
+        email: customer.email || body.email,
+      },
+      address,
+      totals,
+      payment_method: body.payment_method || "upi",
+    });
+    const orderNumber = publicOrderNumber(storeOrder);
+    res.json({
+      ok: true,
+      storeOrderId: storeOrder.id,
+      orderNumber,
+      amountInrPaise: storeOrder.total_paise,
+    });
+  } catch (err) {
+    console.error("[checkout/order]", err);
+    const status = err.status || 500;
+    res.status(status).json({ ok: false, error: err.message || "Failed to create order" });
+  }
+});
+
+/** Public track — order number (or UUID) + phone (email still accepted). */
+app.post("/api/orders/track", async (req, res) => {
+  try {
+    const { orderNumber, phone, email } = req.body ?? {};
+    let order = await trackOrder({ orderNumber, phone, email });
+    if (!order) {
+      return res.json({ ok: false, found: false });
+    }
+    let activities = [];
+    let etd = null;
+    if (order.awb) {
+      try {
+        const refreshed = await refreshTracking(order);
+        order = refreshed.order || order;
+        activities = refreshed.tracking?.activities || [];
+        etd = refreshed.tracking?.etd || null;
+      } catch (err) {
+        console.error("[orders/track] live status unavailable");
+      }
+    }
+    res.json({
+      ok: true,
+      found: true,
+      order: {
+        orderNumber: publicOrderNumber(order),
+        order_status: order.order_status,
+        payment_status: order.payment_status,
+        tracking_number: order.tracking_number || order.awb,
+        awb: order.awb,
+        courier: order.courier,
+        tracking_url: order.tracking_url,
+        etd,
+        activities,
+        created_at: order.created_at,
+        payment_mode: order.payment_mode || "prepaid",
+        advance_paise: order.advance_paise || 0,
+        balance_due_paise: order.balance_due_paise || 0,
+        confirmation_message: confirmationCopy({
+          orderNumber: publicOrderNumber(order),
+          paymentMode: order.payment_mode,
+          advancePaise: order.advance_paise,
+          balanceDuePaise: order.balance_due_paise,
+          totalPaise: order.total_paise,
+        }),
+      },
+    });
+  } catch (err) {
+    console.error("[orders/track]", err);
+    res.status(500).json({ ok: false, error: "Track lookup failed" });
+  }
+});
+
+function razorpayCheckoutPayload(order, rzOrder) {
+  const orderNumber = publicOrderNumber(order);
+  return {
+    ok: true,
+    id: rzOrder?.id || order.razorpay_order_id,
+    amount: rzOrder?.amount ?? (order.payment_mode === "cod_advance" ? order.advance_paise : order.total_paise),
+    currency: rzOrder?.currency || order.currency || "INR",
+    storeOrderId: order.id,
+    orderNumber,
+    localOrderId: order.id,
+    payment_mode: order.payment_mode || "prepaid",
+    advance_paise: order.advance_paise || 0,
+    balance_due_paise: order.balance_due_paise || 0,
+    total_paise: order.total_paise,
+    shipping_charge_paise: order.shipping_charge || 0,
+  };
+}
+
+// --- Razorpay (checkout creates DB order from server prices) ---
+app.post("/api/razorpay/order", async (req, res) => {
+  const ip = req.ip || req.socket?.remoteAddress || "unknown";
+  if (!orderRateLimit(ip)) {
+    return res.status(429).json({ ok: false, error: "Too many checkout attempts. Try again in a minute." });
+  }
+  try {
+    const body = req.body ?? {};
+    const requested = body.payment_mode === "cod_advance" ? "cod_advance" : "prepaid";
+    const idem = String(req.get("Idempotency-Key") || body.idempotency_key || "").trim().slice(0, 80);
+    if (idem) {
+      const existing = await findByIdempotencyKey(idem);
+      if (existing?.razorpay_order_id) {
+        return res.json(razorpayCheckoutPayload(existing, null));
+      }
+    }
+
+    const prepared = await prepareIndiaCheckout(body, requested);
+    const { split, totals, contact, shippingChargePaise, orderTotalPaise } = prepared;
+    const storeOrder = await createCheckoutOrder({
+      customer: contact,
+      address: contact.address,
+      totals: { ...totals, shippingChargePaise, weightGrams: totals.weightGrams },
+      payment_method: "razorpay",
+      payment: {
+        payment_mode: split.payment_mode,
+        payment_status: split.payment_status,
+        advance_paise: split.advance_paise,
+        balance_due_paise: split.balance_due_paise,
+        cod_amount_paise: split.cod_amount_paise,
+        order_total_paise: orderTotalPaise,
+        shipping_charge_paise: shippingChargePaise,
+        idempotency_key: idem || null,
+      },
+    });
+
+    const rzp = requireRazorpay();
+    const rzOrder = await rzp.orders.create({
+      amount: split.charge_paise,
+      currency: "INR",
+      receipt: `rcpt_${storeOrder.id.slice(0, 8)}_${Date.now()}`.slice(0, 40),
+      notes: {
+        store_order_id: storeOrder.id,
+        order_number: publicOrderNumber(storeOrder),
+        payment_mode: split.payment_mode,
+        items: totals.items.map((i) => `${i.slug}x${i.qty}`).join(","),
+      },
+    });
+
+    const attached = await attachRazorpayOrderId(storeOrder.id, rzOrder.id);
+
+    createOrder({
+      gateway: "razorpay",
+      orderId: rzOrder.id,
+      amount: split.charge_paise,
+      currency: "INR",
+      status: "created",
+      items: totals.items,
+    });
+
+    res.json(razorpayCheckoutPayload({ ...storeOrder, ...attached, razorpay_order_id: rzOrder.id }, rzOrder));
+  } catch (err) {
+    console.error("[razorpay/order]", err?.error || err);
+    const status = err.status || err.statusCode || 500;
+    res.status(status).json({
+      ok: false,
+      error: err.message || "Failed to create Razorpay order",
+    });
+  }
+});
+
+app.post("/api/razorpay/verify", async (req, res) => {
+  try {
+    const { razorpay_order_id, razorpay_payment_id, razorpay_signature } = req.body ?? {};
+    if (!razorpay_order_id || !razorpay_payment_id || !razorpay_signature) {
+      return res.status(400).json({ ok: false, error: "Missing payment fields" });
+    }
+
+    const secret = process.env.RAZORPAY_KEY_SECRET;
+    if (!secret) {
+      return res.status(500).json({ ok: false, error: "RAZORPAY_KEY_SECRET missing" });
+    }
+
+    const payload = `${razorpay_order_id}|${razorpay_payment_id}`;
+    const expected = crypto.createHmac("sha256", secret).update(payload).digest("hex");
+
+    const a = Buffer.from(expected);
+    const b = Buffer.from(String(razorpay_signature));
+    const valid = a.length === b.length && crypto.timingSafeEqual(a, b);
+
+    if (!valid) {
+      return res.json({ ok: false });
+    }
+
+    const rzp = requireRazorpay();
+    const payment = await rzp.payments.fetch(razorpay_payment_id);
+    if (!payment || payment.order_id !== razorpay_order_id) {
+      return res.json({ ok: false });
+    }
+    if (!["captured", "authorized"].includes(String(payment.status))) {
+      return res.json({ ok: false, error: "Payment is not captured" });
+    }
+
+    const result = await markOrderPaidIdempotent({
+      razorpayOrderId: razorpay_order_id,
+      razorpayPaymentId: razorpay_payment_id,
+      amountPaise: Number(payment.amount),
+    });
+
+    markPaidIdempotent({
+      gateway: "razorpay",
+      orderId: razorpay_order_id,
+      paymentId: razorpay_payment_id,
+      amount: result.order?.total_paise,
+      currency: "INR",
+    });
+
+    const settled = result.order;
+    const orderNumber = settled ? publicOrderNumber(settled) : null;
+    return res.json({
+      ok: true,
+      storeOrderId: settled?.id ?? null,
+      orderNumber,
+      alreadyPaid: result.alreadyPaid,
+      payment_mode: settled?.payment_mode || "prepaid",
+      advance_paise: settled?.advance_paise || 0,
+      balance_due_paise: settled?.balance_due_paise || 0,
+      total_paise: settled?.total_paise || 0,
+      confirmation_message: settled
+        ? confirmationCopy({
+            orderNumber,
+            paymentMode: settled.payment_mode,
+            advancePaise: settled.advance_paise,
+            balanceDuePaise: settled.balance_due_paise,
+            totalPaise: settled.total_paise,
+          })
+        : null,
+    });
+  } catch (err) {
+    console.error("[razorpay/verify]", err);
+    return res.status(500).json({ ok: false, error: "Verification failed" });
+  }
+});
+
+// --- PayPal (kept; amounts from DB catalog) ---
+app.post("/api/paypal/order", async (req, res) => {
+  try {
+    const totals = await computeCartFromDb(req.body ?? {});
+    const local = createOrder({
+      gateway: "paypal",
+      amount: totals.amountUsd,
+      currency: "USD",
+      status: "created",
+      items: totals.items,
+    });
+
+    const ppOrder = await createPayPalOrder({
+      amountUsd: totals.amountUsd,
+      referenceId: local.id,
+    });
+
+    updateOrder(local.id, { orderId: ppOrder.id });
+
+    res.json({ id: ppOrder.id });
+  } catch (err) {
+    console.error("[paypal/order]", err?.response?.data || err);
+    const status = err.status || err.response?.status || 500;
+    res.status(status).json({
+      ok: false,
+      error: err.message || "Failed to create PayPal order",
+      details: err.response?.data,
+    });
+  }
+});
+
+app.post("/api/paypal/capture/:orderId", async (req, res) => {
+  try {
+    const { orderId } = req.params;
+    if (!orderId) {
+      return res.status(400).json({ ok: false, error: "orderId required" });
+    }
+
+    const capture = await capturePayPalOrder(orderId);
+    const status = capture.status;
+    const unit = capture.purchase_units?.[0];
+    const captureId = unit?.payments?.captures?.[0]?.id ?? capture.id;
+    const amount = unit?.payments?.captures?.[0]?.amount?.value ?? unit?.amount?.value;
+
+    if (status === "COMPLETED") {
+      markPaidIdempotent({
+        gateway: "paypal",
+        orderId,
+        paymentId: captureId,
+        amount,
+        currency: "USD",
+      });
+      return res.json({ ok: true, status, capture });
+    }
+
+    const local = findByGatewayOrderId("paypal", orderId);
+    if (local) updateOrder(local.id, { status: String(status).toLowerCase() });
+
+    return res.status(402).json({
+      ok: false,
+      status,
+      error: "Payment not completed",
+      capture,
+    });
+  } catch (err) {
+    console.error("[paypal/capture]", err?.response?.data || err);
+    const status = err.status || err.response?.status || 500;
+    res.status(status).json({
+      ok: false,
+      error: err.message || "Failed to capture PayPal order",
+      details: err.response?.data,
+    });
+  }
+});
+
+app.use((err, _req, res, _next) => {
+  console.error("[unhandled]", err);
+  res.status(err.status || 500).json({ ok: false, error: err.message || "Server error" });
+});
+
+app.listen(PORT, () => {
+  console.log(`API listening on http://localhost:${PORT}`);
+  console.log(`Supabase: ${hasSupabase() ? "connected (service role)" : "local JSON fallback"}`);
+  if (hasDelhivery()) {
+    const syncMs = 30 * 60 * 1000;
+    setInterval(() => {
+      syncOpenShipments().catch((err) => {
+        console.error("[delhivery] sync failed", err?.message || "error");
+      });
+    }, syncMs);
+  }
+  setInterval(() => {
+    expireAdvanceOrders().catch((err) => {
+      console.error("[cod] expire failed", err?.message || "error");
+    });
+  }, 60 * 1000);
+});

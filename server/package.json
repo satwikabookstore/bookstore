@@ -1,0 +1,23 @@
+{
+  "name": "snacelace-payments-server",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "node --watch server.js",
+    "start": "node server.js",
+    "delhivery:warehouse": "node scripts/delhivery-warehouse.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.118.0",
+    "axios": "^1.9.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.5.0",
+    "express": "^4.21.2",
+    "multer": "^2.4.0",
+    "razorpay": "^2.9.6"
+  },
+  "devDependencies": {
+    "@types/multer": "^2.3.0"
+  }
+}

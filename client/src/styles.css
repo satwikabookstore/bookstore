@@ -1,0 +1,168 @@
+:root {
+  color-scheme: light;
+  --bg: #f7f3eb;
+  --ink: #1a1714;
+  --muted: #6b6560;
+  --line: #e2d9cc;
+  --card: #fffdf8;
+  --gold: #c4a35a;
+  --ok: #1f7a4c;
+  --err: #b42318;
+  font-family: "Segoe UI", system-ui, sans-serif;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+#root {
+  max-width: 720px;
+  margin: 0 auto;
+  padding: 2rem 1.25rem 4rem;
+}
+
+h1 {
+  font-weight: 600;
+  letter-spacing: -0.02em;
+  margin: 0 0 0.35rem;
+}
+
+.sub {
+  color: var(--muted);
+  margin: 0 0 1.75rem;
+  font-size: 0.95rem;
+}
+
+.badge {
+  display: inline-block;
+  font-size: 0.7rem;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  border: 1px solid var(--line);
+  padding: 0.2rem 0.5rem;
+  margin-bottom: 1rem;
+  color: var(--muted);
+}
+
+.card {
+  background: var(--card);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 1.25rem;
+  margin-bottom: 1rem;
+}
+
+.row {
+  display: flex;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.65rem 0;
+  border-bottom: 1px solid var(--line);
+  align-items: center;
+}
+
+.row:last-child {
+  border-bottom: 0;
+}
+
+.qty {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.qty button {
+  width: 28px;
+  height: 28px;
+  border: 1px solid var(--line);
+  background: #fff;
+  cursor: pointer;
+  border-radius: 4px;
+}
+
+.total {
+  font-size: 1.25rem;
+  font-weight: 600;
+  margin-top: 0.75rem;
+}
+
+.gateways {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.gateway {
+  display: flex;
+  gap: 0.75rem;
+  align-items: flex-start;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.9rem 1rem;
+  cursor: pointer;
+  background: #fff;
+}
+
+.gateway.active {
+  border-color: var(--ink);
+  background: #faf6ee;
+}
+
+.gateway small {
+  display: block;
+  color: var(--muted);
+  margin-top: 0.2rem;
+}
+
+button.primary {
+  width: 100%;
+  margin-top: 1rem;
+  border: 0;
+  background: var(--ink);
+  color: #fff;
+  padding: 0.9rem 1rem;
+  border-radius: 6px;
+  cursor: pointer;
+  font-size: 0.95rem;
+}
+
+button.primary:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.msg {
+  margin-top: 1rem;
+  padding: 0.85rem 1rem;
+  border-radius: 6px;
+  font-size: 0.92rem;
+}
+
+.msg.ok {
+  background: #e8f6ee;
+  color: var(--ok);
+  border: 1px solid #b7e0c6;
+}
+
+.msg.err {
+  background: #fdecea;
+  color: var(--err);
+  border: 1px solid #f3c1bc;
+}
+
+.msg.info {
+  background: #eef3f8;
+  color: #1d4e89;
+  border: 1px solid #c9d8ea;
+}
+
+.paypal-wrap {
+  margin-top: 1rem;
+  min-height: 48px;
+}

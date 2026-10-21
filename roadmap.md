@@ -1,7 +1,7 @@
 # Snacelace roadmap
 
 - [x] 1. Design, all pages, 6 sample necklaces (cart/checkout run locally in test mode)
-- [ ] 2. Backend (Lovable Cloud) tables + protected admin dashboard + review moderation/photo upload — awaiting user go-ahead
+- [x] 2. Backend tables + protected admin dashboard (Supabase migration + `/admin`) — review moderation still open
 - [ ] 3. Multi-currency: IP country detection, live daily-cached rates (fallback rates already in place)
-- [ ] 4. Modular payment layer with placeholder providers, config-driven methods, webhook, confirmation email — ask before any real provider
+- [x] 4. Payment layer (Razorpay test + server-priced orders + webhook hooks) — confirmation email still open
 - [ ] Replace placeholder business details (address, email, WhatsApp number, policy dates)

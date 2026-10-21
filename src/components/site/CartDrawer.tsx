@@ -4,12 +4,13 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { Button } from "@/components/ui/button";
 import { useCart, type CartLine } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
-import { getProduct } from "@/lib/products";
+import { useCatalog } from "@/lib/catalog";
 import { FreeShippingBar } from "./bits";
 
 export function CartLineRow({ line }: { line: CartLine }) {
   const { updateQty, remove } = useCart();
   const { format } = useCurrency();
+  const { getProduct } = useCatalog();
   const p = getProduct(line.slug);
   if (!p) return null;
   return (

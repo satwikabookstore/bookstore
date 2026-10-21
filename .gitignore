@@ -15,6 +15,13 @@ dist-ssr
 .tanstack/**
 .nitro
 *.local
+.env
+.env.*
+!.env.example
+server/data/*
+!server/data/products.seed.json
+!server/data/reviews.seed.json
+client/dist/
 
 # Wrangler / Cloudflare
 .wrangler/

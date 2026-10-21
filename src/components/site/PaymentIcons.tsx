@@ -1,4 +1,4 @@
-const methods = ["VISA", "Mastercard", "AMEX", "Apple Pay", "Google Pay", "PayPal", "UPI"];
+const methods = ["Razorpay", "Cards", "UPI", "Netbanking", "PayPal"];
 
 export function PaymentIcons() {
   return (

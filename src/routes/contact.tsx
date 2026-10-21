@@ -21,7 +21,7 @@ function Contact() {
   const [f, setF] = useState({ name: "", email: "", message: "" });
   return (
     <div className="mx-auto max-w-xl px-4">
-      <PageHeader title="Contact us">We reply within one business day.<br />hello@snacelace.com · Mon–Fri, 9am–5pm</PageHeader>
+      <PageHeader title="Contact us">We reply within one business day.<br />Use the form below · Mon–Fri, 9am–5pm</PageHeader>
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         const r = schema.safeParse(f);

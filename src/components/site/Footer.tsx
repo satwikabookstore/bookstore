@@ -11,11 +11,10 @@ export function Footer() {
           <p className="mt-1 eyebrow">Jewelry for a higher you</p>
           <p className="mt-6 text-sm opacity-70">
             Snacelace Jewelry Ltd.<br />
-            123 Placeholder Street, City, Country<br />
-            <a href="mailto:hello@snacelace.com" className="underline">hello@snacelace.com</a>
+            <Link to="/contact" className="underline">Contact us</Link>
           </p>
         </div>
-        <FooterCol title="Shop" links={[["/shop", "All necklaces"], ["/track-order", "Track order"], ["/cart", "Cart"]]} />
+        <FooterCol title="Shop" links={[["/shop", "All necklaces"], ["/track", "Track order"], ["/cart", "Cart"]]} />
         <FooterCol title="Help" links={[["/faq", "FAQ"], ["/contact", "Contact"], ["/shipping", "Shipping policy"], ["/returns", "Returns & refunds"]]} />
         <FooterCol title="Legal" links={[["/privacy", "Privacy policy"], ["/terms", "Terms of service"], ["/about", "About us"]]} />
       </div>

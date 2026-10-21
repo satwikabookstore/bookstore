@@ -8,11 +8,12 @@ import {
   Scripts,
   type ErrorComponentProps,
 } from "@tanstack/react-router";
-import { useEffect, type ReactNode } from "react";
+import { type ReactNode } from "react";
+import { useRouterState } from "@tanstack/react-router";
 
 import appCss from "../styles.css?url";
-import { reportLovableError } from "../lib/lovable-error-reporting";
 import { CartProvider } from "@/lib/cart";
+import { CatalogProvider } from "@/lib/catalog";
 import { CurrencyProvider } from "@/lib/currency";
 import { Header } from "@/components/site/Header";
 import { Footer } from "@/components/site/Footer";
@@ -35,9 +36,6 @@ function NotFoundComponent() {
 function ErrorComponent({ error, reset }: ErrorComponentProps) {
   console.error(error);
   const router = useRouter();
-  useEffect(() => {
-    reportLovableError(error, { boundary: "tanstack_root_error_component" });
-  }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
       <div className="max-w-md text-center">
@@ -90,18 +88,29 @@ function RootShell({ children }: { children: ReactNode }) {
 
 function RootComponent() {
   const { queryClient } = Route.useRouteContext();
+  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const isAdmin = pathname.startsWith("/admin");
+
   return (
     <QueryClientProvider client={queryClient}>
       <CurrencyProvider>
-        <CartProvider>
-          <Header />
-          <main><Outlet /></main>
-          <Footer />
-          <CartDrawer />
-          <WhatsAppButton />
-          <CookieBanner />
-          <Toaster />
-        </CartProvider>
+        <CatalogProvider>
+          <CartProvider>
+            {!isAdmin && <Header />}
+            <main className={isAdmin ? "min-h-screen" : undefined}>
+              <Outlet />
+            </main>
+            {!isAdmin && (
+              <>
+                <Footer />
+                <CartDrawer />
+                <WhatsAppButton />
+                <CookieBanner />
+              </>
+            )}
+            <Toaster />
+          </CartProvider>
+        </CatalogProvider>
       </CurrencyProvider>
     </QueryClientProvider>
   );

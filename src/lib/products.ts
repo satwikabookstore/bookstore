@@ -1,11 +1,16 @@
+import g1 from "@/assets/g1.jpg";
+import hero from "@/assets/hero.jpg";
 import p1 from "@/assets/p1.jpg";
 import p2 from "@/assets/p2.jpg";
 import p3 from "@/assets/p3.jpg";
 import p4 from "@/assets/p4.jpg";
 import p5 from "@/assets/p5.jpg";
 import p6 from "@/assets/p6.jpg";
-import g1 from "@/assets/g1.jpg";
-import hero from "@/assets/hero.jpg";
+import snakelaceHero from "@/assets/Snakelace/44479A85-2A0A-43E9-AEA8-5E2F5E17ABCB_0.webp";
+import snakelaceFlat from "@/assets/Snakelace/6C1C585D-20B9-48E0-8455-EBE27BB92E94_0.webp";
+import snakelaceExtenders from "@/assets/Snakelace/B262AC94-2387-458E-81D6-26795BCF3CB9_0.webp";
+import snakelaceVideoA from "@/assets/Snakelace/gemini_generated_video_9e982815.mp4";
+import snakelaceVideoB from "@/assets/Snakelace/gemini_generated_video_bd4f5728.mp4";
 
 export type Finish = "gold" | "silver";
 export type Category = "pendants" | "chains" | "layered" | "chokers";
@@ -21,22 +26,45 @@ export interface Review {
   photo?: string | undefined;
 }
 
+/** Storefront product — loaded from /api/products (Supabase or local seed). */
 export interface Product {
+  id: string;
   slug: string;
   name: string;
   tagline: string;
   description: string;
+  /** USD list price (storefront multi-currency base). */
   priceUsd: number;
-  category: Category;
-  finishes: Finish[];
+  price_paise: number;
+  category: Category | string;
+  finishes: Finish[] | string[];
   styles: string[];
   lengths: string[];
   stock: number;
   images: string[];
+  image_url?: string | null;
+  videos?: string[];
+  highlight?: boolean;
   rating: number;
   reviews: Review[];
   benefits: string[];
+  active?: boolean;
 }
+
+export const gallery = [g1, hero, p3, p1, p6, p4];
+export const heroImage = hero;
+export const PLACEHOLDER_IMAGE = hero;
+
+export const categoryLabels: Record<string, string> = {
+  pendants: "Pendants",
+  chains: "Chains",
+  layered: "Layered",
+  chokers: "Chokers",
+};
+
+export const FREE_SHIPPING_USD = 75;
+
+const INR_PER_USD = 83.5;
 
 const baseBenefits = [
   "18k gold PVD plating over 316L stainless steel",
@@ -45,137 +73,140 @@ const baseBenefits = [
   "Arrives in a signature gift box",
 ];
 
-export const products: Product[] = [
-  {
-    slug: "serpentine-pendant",
-    name: "Serpentine Pendant",
-    tagline: "Our signature coiled serpent",
-    description:
-      "A sculpted serpent with hand-finished scales, suspended from a fine cable chain. A quiet talisman for transformation and renewal.",
+/** Original media + merchandising for each slug when admin has not uploaded a new image. */
+const LOCAL_ENRICH: Record<
+  string,
+  Partial<Product> & { images: string[]; priceUsd: number }
+> = {
+  snakelace: {
+    priceUsd: 129,
+    images: [snakelaceHero, snakelaceFlat, snakelaceExtenders],
+    videos: [snakelaceVideoA, snakelaceVideoB],
+    highlight: true,
+    rating: 5,
+    benefits: [
+      ...baseBenefits,
+      "Adjustable gold extender for a custom fit",
+      "Statement omega silhouette with true scale texture",
+    ],
+    reviews: [
+      {
+        id: "r-snake-1",
+        name: "Maya R.",
+        rating: 5,
+        title: "Looks unreal in motion",
+        body: "The scale texture catches light differently all day. Waterproof claim is real — wore it swimming.",
+        date: "2026-10-12",
+        verified: true,
+        photo: snakelaceHero,
+      },
+      {
+        id: "r-snake-2",
+        name: "Aisha K.",
+        rating: 5,
+        title: "Instant compliments",
+        body: "Heavier than a thin chain in the best way. The extender makes layering easy.",
+        date: "2026-10-08",
+        verified: true,
+      },
+    ],
+  },
+  // One coherent shot per SKU (do not mix unrelated jewelry photos in one gallery).
+  // Only Snakelace has a real multi-angle set above.
+  "serpentine-pendant": {
     priceUsd: 89,
-    category: "pendants",
-    finishes: ["gold", "silver"],
-    styles: ["Classic", "Emerald Eyes"],
-    lengths: ['16"', '18"', '20"'],
-    stock: 24,
-    images: [p1, hero, g1],
+    images: [p1],
     rating: 4.8,
     benefits: baseBenefits,
-    reviews: [
-      { id: "r1", name: "Amara K.", rating: 5, title: "Wear it every day", body: "Haven't taken it off in two months — showers, gym, beach. Still looks brand new.", date: "2026-08-14", verified: true, photo: g1 },
-      { id: "r2", name: "Priya S.", rating: 5, title: "Beautiful detail", body: "The scales catch the light so nicely. Packaging felt really premium too.", date: "2026-07-30", verified: true },
-      { id: "r3", name: "Elena M.", rating: 4, title: "Lovely, slightly smaller than expected", body: "Gorgeous piece. The pendant is dainty, so check the size guide.", date: "2026-07-02", verified: true },
-    ],
+    reviews: [],
   },
-  {
-    slug: "herringbone-silver",
-    name: "Herringbone Chain",
-    tagline: "Liquid-smooth flat chain",
-    description:
-      "A fluid herringbone chain that lies flat against the skin and reflects light like water. Effortless alone, perfect for layering.",
+  "herringbone-silver": {
     priceUsd: 69,
-    category: "chains",
-    finishes: ["silver", "gold"],
-    styles: ["4mm", "6mm"],
-    lengths: ['16"', '18"'],
-    stock: 40,
-    images: [p2, p4],
+    images: [p3],
     rating: 4.7,
     benefits: baseBenefits,
-    reviews: [
-      { id: "r4", name: "Jordan T.", rating: 5, title: "Lies perfectly flat", body: "No kinking after weeks of wear. Exactly what I wanted.", date: "2026-09-01", verified: true },
-      { id: "r5", name: "Sofia R.", rating: 4, title: "Great quality", body: "Heavier than it looks, in a good way.", date: "2026-08-10", verified: true },
-    ],
+    reviews: [],
   },
-  {
-    slug: "twin-coil-layered",
-    name: "Twin Coil Layered",
-    tagline: "Two strands, one story",
-    description:
-      "A pre-layered satellite chain paired with a tiny serpent charm with emerald-green crystal eyes. No tangling, no fuss.",
+  "twin-coil-layered": {
     priceUsd: 99,
-    category: "layered",
-    finishes: ["gold"],
-    styles: ["Emerald Eyes", "Clear Eyes"],
-    lengths: ['16" + 18"', '18" + 20"'],
-    stock: 15,
-    images: [p3, g1],
+    images: [p2],
     rating: 4.9,
     benefits: baseBenefits,
-    reviews: [
-      { id: "r6", name: "Hannah L.", rating: 5, title: "Gift for my sister", body: "She loved it. Layers stay separated as promised.", date: "2026-09-12", verified: true },
-    ],
+    reviews: [],
   },
-  {
-    slug: "cobra-choker",
-    name: "Cobra Choker",
-    tagline: "Bold, sculptural, statement",
-    description:
-      "A wide 8mm snake chain choker with real weight and presence. Designed to sit just above the collarbone.",
+  "cobra-choker": {
     priceUsd: 119,
-    category: "chokers",
-    finishes: ["gold", "silver"],
-    styles: ["8mm"],
-    lengths: ['14"', '15"', '16"'],
-    stock: 9,
-    images: [p4, p2],
-    rating: 4.6,
-    benefits: baseBenefits,
-    reviews: [
-      { id: "r7", name: "Nadia F.", rating: 5, title: "Statement piece", body: "Get compliments every time I wear it.", date: "2026-08-21", verified: true },
-      { id: "r8", name: "Chloe B.", rating: 4, title: "Gorgeous", body: "Sized down to 14\" and it sits perfectly.", date: "2026-07-18", verified: false },
-    ],
-  },
-  {
-    slug: "ouroboros-medallion",
-    name: "Ouroboros Medallion",
-    tagline: "The eternal circle",
-    description:
-      "A polished disc embraced by a finely scaled serpent — the ancient symbol of infinity. Engraving-ready on the reverse.",
-    priceUsd: 109,
-    category: "pendants",
-    finishes: ["silver", "gold"],
-    styles: ["Plain", "Engraved initial"],
-    lengths: ['18"', '20"', '22"'],
-    stock: 18,
     images: [p5],
     rating: 4.8,
     benefits: baseBenefits,
-    reviews: [
-      { id: "r9", name: "Marcus D.", rating: 5, title: "Wears great on men too", body: "Got the 22\" for myself. Solid feel.", date: "2026-09-05", verified: true },
-    ],
+    reviews: [],
   },
-  {
-    slug: "serpent-lariat",
-    name: "Serpent Lariat",
-    tagline: "A whisper of a drop",
-    description:
-      "An adjustable Y-lariat finishing in a tiny serpent head. Slide the bead to set your perfect drop.",
+  "ouroboros-medallion": {
+    priceUsd: 109,
+    images: [p4],
+    rating: 4.9,
+    benefits: baseBenefits,
+    reviews: [],
+  },
+  "serpent-lariat": {
     priceUsd: 79,
-    category: "layered",
-    finishes: ["gold"],
-    styles: ["Classic"],
-    lengths: ["Adjustable 16–20\""],
-    stock: 30,
-    images: [p6, hero],
+    images: [p6],
     rating: 4.7,
     benefits: baseBenefits,
-    reviews: [
-      { id: "r10", name: "Ivy W.", rating: 5, title: "So delicate", body: "Perfect with a low neckline.", date: "2026-08-02", verified: true },
-    ],
+    reviews: [],
   },
-];
-
-export const gallery = [g1, hero, p3, p1, p6, p4];
-export const heroImage = hero;
-
-export const getProduct = (slug: string) => products.find((p) => p.slug === slug);
-
-export const categoryLabels: Record<Category, string> = {
-  pendants: "Pendants",
-  chains: "Chains",
-  layered: "Layered",
-  chokers: "Chokers",
 };
 
-export const FREE_SHIPPING_USD = 75;
+/** Map API row → Product used by UI (restores original photos/prices when DB has no image). */
+export function mapApiProduct(raw: Record<string, unknown>): Product {
+  const slug = String(raw.slug ?? "");
+  const enrich = LOCAL_ENRICH[slug];
+
+  const priceUsd =
+    typeof raw.price_usd === "number"
+      ? raw.price_usd
+      : typeof raw.priceUsd === "number"
+        ? raw.priceUsd
+        : enrich?.priceUsd ??
+          Math.round((Number(raw.price_paise ?? 0) / 100 / INR_PER_USD) * 100) / 100;
+
+  const pricePaise =
+    Number(raw.price_paise ?? raw.amountInrPaise) ||
+    Math.round(priceUsd * INR_PER_USD * 100);
+
+  const imageUrl = (raw.image_url as string | null) || null;
+  const apiImages = Array.isArray(raw.images) ? (raw.images as string[]) : [];
+  const images =
+    imageUrl && !imageUrl.startsWith("data:")
+      ? [imageUrl, ...(enrich?.images ?? [])]
+      : apiImages.length > 0 && apiImages[0] !== PLACEHOLDER_IMAGE
+        ? apiImages
+        : enrich?.images ?? [PLACEHOLDER_IMAGE];
+
+  return {
+    id: String(raw.id ?? slug),
+    slug,
+    name: String(raw.name ?? enrich?.name ?? "Product"),
+    tagline: String(raw.tagline || enrich?.tagline || ""),
+    description: String(raw.description || enrich?.description || ""),
+    priceUsd,
+    price_paise: pricePaise,
+    category: String(raw.category ?? "pendants"),
+    finishes: (raw.finishes as string[]) || ["gold"],
+    styles: (raw.styles as string[]) || ["Classic"],
+    lengths: (raw.lengths as string[]) || ['18"'],
+    stock: Number(raw.stock ?? 0),
+    images,
+    image_url: imageUrl,
+    videos: enrich?.videos,
+    highlight: Boolean(raw.highlight ?? enrich?.highlight),
+    rating: Number(raw.rating ?? enrich?.rating ?? 5),
+    reviews: (raw.reviews as Review[])?.length
+      ? (raw.reviews as Review[])
+      : enrich?.reviews ?? [],
+    benefits: (raw.benefits as string[])?.length
+      ? (raw.benefits as string[])
+      : enrich?.benefits ?? baseBenefits,
+    active: raw.active !== false,
+  };
+}

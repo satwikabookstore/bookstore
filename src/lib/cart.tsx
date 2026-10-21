@@ -1,5 +1,5 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { getProduct } from "./products";
+import { useCatalog } from "./catalog";
 
 export interface CartLine {
   id: string;
@@ -25,11 +25,8 @@ interface Ctx {
 const CartContext = createContext<Ctx | null>(null);
 const KEY = "snacelace-cart";
 
-export function lineSubtotal(lines: CartLine[]) {
-  return lines.reduce((s, l) => s + (getProduct(l.slug)?.priceUsd ?? 0) * l.qty, 0);
-}
-
 export function CartProvider({ children }: { children: ReactNode }) {
+  const { getProduct } = useCatalog();
   const [lines, setLines] = useState<CartLine[]>([]);
   const [open, setOpen] = useState(false);
   const [loaded, setLoaded] = useState(false);
@@ -38,7 +35,9 @@ export function CartProvider({ children }: { children: ReactNode }) {
     try {
       const raw = localStorage.getItem(KEY);
       if (raw) setLines(JSON.parse(raw));
-    } catch {}
+    } catch {
+      /* ignore */
+    }
     setLoaded(true);
   }, []);
   useEffect(() => {
@@ -54,6 +53,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     });
   };
 
+  const subtotalUsd = lines.reduce((s, l) => s + (getProduct(l.slug)?.priceUsd ?? 0) * l.qty, 0);
+
   return (
     <CartContext.Provider
       value={{
@@ -66,7 +67,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
         remove: (id) => setLines((p) => p.filter((l) => l.id !== id)),
         clear: () => setLines([]),
         count: lines.reduce((s, l) => s + l.qty, 0),
-        subtotalUsd: lineSubtotal(lines),
+        subtotalUsd,
       }}
     >
       {children}

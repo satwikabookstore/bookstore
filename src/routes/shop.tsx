@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useMemo, useState } from "react";
 import { PageHeader, ProductCard } from "@/components/site/bits";
-import { categoryLabels, products, type Category, type Finish } from "@/lib/products";
+import { useCatalog } from "@/lib/catalog";
+import { categoryLabels, type Category, type Finish } from "@/lib/products";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/shop")({
@@ -24,6 +25,7 @@ const priceRanges = [
 ];
 
 function Shop() {
+  const { products, loading, error } = useCatalog();
   const [cat, setCat] = useState<Category | "all">("all");
   const [finish, setFinish] = useState<Finish | "all">("all");
   const [price, setPrice] = useState("all");
@@ -32,13 +34,32 @@ function Shop() {
   const list = useMemo(() => {
     const r = priceRanges.find((p) => p.id === price)!;
     const out = products.filter(
-      (p) => (cat === "all" || p.category === cat) && (finish === "all" || p.finishes.includes(finish)) && p.priceUsd >= r.min && p.priceUsd < r.max,
+      (p) =>
+        (cat === "all" || p.category === cat) &&
+        (finish === "all" || p.finishes.includes(finish)) &&
+        p.priceUsd >= r.min &&
+        p.priceUsd < r.max,
     );
     if (sort === "low") out.sort((a, b) => a.priceUsd - b.priceUsd);
     if (sort === "high") out.sort((a, b) => b.priceUsd - a.priceUsd);
     if (sort === "rating") out.sort((a, b) => b.rating - a.rating);
     return out;
-  }, [cat, finish, price, sort]);
+  }, [products, cat, finish, price, sort]);
+
+  if (loading) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-24 text-center text-muted-foreground md:px-8">
+        Loading products…
+      </div>
+    );
+  }
+  if (error) {
+    return (
+      <div className="mx-auto max-w-7xl px-4 py-24 text-center text-destructive md:px-8">
+        {error}. Is the API running on port 5000?
+      </div>
+    );
+  }
 
   const chip = (active: boolean) => cn("border px-4 py-2 text-xs tracking-wider uppercase transition-colors", active ? "border-foreground bg-foreground text-background" : "hover:border-foreground");
 
