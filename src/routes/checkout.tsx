@@ -51,6 +51,39 @@ type CodCheckout = {
   message: string | null;
 };
 
+function paiseToUsd(paise: number) {
+  return paise / 100 / FALLBACK_RATES.INR;
+}
+
+/** Used when the rates API is unreachable or Delhivery does not cover the PIN. */
+function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
+  const free = subtotalUsd >= FREE_SHIPPING_USD;
+  const shippingPaise = free ? 0 : Math.round(8 * FALLBACK_RATES.INR * 100);
+  const subtotalPaise = Math.round(subtotalUsd * FALLBACK_RATES.INR * 100);
+  const orderTotal = subtotalPaise + shippingPaise;
+  return {
+    shipping_charge_paise: shippingPaise,
+    subtotal_paise: subtotalPaise,
+    order_total_paise: orderTotal,
+    free_shipping: free,
+    courier_name: "Worldwide shipping",
+    prepaid: true,
+    cod: false,
+    charge_known: true,
+    delhivery_serviceable: false,
+    free_shipping_threshold_paise: Math.round(FREE_SHIPPING_USD * FALLBACK_RATES.INR * 100),
+    cod_checkout: {
+      offered: false,
+      enabled: false,
+      advance_paise: 10000,
+      balance_due_paise: Math.max(0, orderTotal - 10000),
+      order_total_paise: orderTotal,
+      terms: "",
+      message: "Cash on Delivery is not offered for this address. You can still pay in full.",
+    },
+  };
+}
+
 type ShippingQuote = {
   shipping_charge_paise: number;
   order_total_paise?: number;
@@ -70,7 +103,7 @@ type ShippingQuote = {
 function Checkout() {
   const { lines, subtotalUsd, clear } = useCart();
   const { getProduct, loading: catalogLoading } = useCatalog();
-  const { format, currency, setCurrency } = useCurrency();
+  const { format, currency } = useCurrency();
   const navigate = useNavigate();
   const [isIndia, setIsIndia] = useState(false);
   const [paying, setPaying] = useState(false);
@@ -109,7 +142,6 @@ function Checkout() {
       setIsIndia(india);
       if (india) {
         setForm((f) => ({ ...f, country: f.country || "India" }));
-        if (currency !== "INR") setCurrency("INR");
       }
       setMethod("razorpay");
     });
@@ -122,9 +154,8 @@ function Checkout() {
   useEffect(() => {
     if (isIndiaCountryName(form.country)) {
       setMethod((current) => (current === "paypal" ? "razorpay" : current));
-      if (currency !== "INR") setCurrency("INR");
     }
-  }, [form.country, currency, setCurrency]);
+  }, [form.country]);
 
   useEffect(() => {
     const indiaAddress = showIndiaCheckout;
@@ -154,19 +185,22 @@ function Checkout() {
           const data = await res.json().catch(() => ({}));
           if (cancelled) return;
           if (!res.ok || data.serviceable === false) {
-            setQuote(null);
-            setQuoteError(data.error || "Not serviceable to this pincode");
+            setQuote(worldwideClientQuote(subtotalUsd));
+            setQuoteError(null);
+            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
             return;
           }
           const next = data as ShippingQuote;
           setQuote(next);
+          setQuoteError(null);
           if (!next.cod_checkout?.offered) {
             setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
           }
         } catch {
           if (!cancelled) {
-            setQuote(null);
-            setQuoteError("Could not fetch shipping rates");
+            setQuote(worldwideClientQuote(subtotalUsd));
+            setQuoteError(null);
+            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
           }
         } finally {
           if (!cancelled) setQuoteLoading(false);
@@ -178,7 +212,7 @@ function Checkout() {
       cancelled = true;
       clearTimeout(t);
     };
-  }, [showIndiaCheckout, form.postal, form.country, lines]);
+  }, [showIndiaCheckout, form.postal, form.country, lines, subtotalUsd]);
 
   if (catalogLoading && lines.length > 0) {
     return <div className="py-32 text-center text-muted-foreground">Loading checkout…</div>;
@@ -363,7 +397,7 @@ function Checkout() {
     if (quoteLoading) return "Calculating…";
     if (quoteError) return "—";
     if (quote?.free_shipping || shippingPaise === 0) return "Free";
-    if (shippingPaise != null) return `₹${(shippingPaise / 100).toFixed(0)}`;
+    if (shippingPaise != null) return currency === "INR" ? formatInrPaise(shippingPaise) : format(paiseToUsd(shippingPaise));
     return "Enter PIN";
   })();
 
@@ -408,10 +442,16 @@ function Checkout() {
                   {quote.free_shipping
                     ? "Free"
                     : quote.charge_known
-                      ? `₹${(quote.shipping_charge_paise / 100).toFixed(0)}`
-                      : "Charge not returned (staging often returns ₹0)"}
+                      ? currency === "INR"
+                        ? formatInrPaise(quote.shipping_charge_paise)
+                        : format(paiseToUsd(quote.shipping_charge_paise))
+                      : "Shipping charge will be confirmed at payment"}
                   {quote.free_shipping_threshold_paise
-                    ? ` (free over ₹${(quote.free_shipping_threshold_paise / 100).toFixed(0)})`
+                    ? ` (free over ${
+                        currency === "INR"
+                          ? formatInrPaise(quote.free_shipping_threshold_paise)
+                          : format(paiseToUsd(quote.free_shipping_threshold_paise))
+                      })`
                     : ""}
                 </p>
               </div>
@@ -497,7 +537,7 @@ function Checkout() {
           <div className="flex justify-between">
             <span>Subtotal</span>
             <span>
-              {showIndiaCheckout && quote?.subtotal_paise != null
+              {showIndiaCheckout && quote?.subtotal_paise != null && currency === "INR"
                 ? formatInrPaise(quote.subtotal_paise)
                 : format(subtotalUsd)}
             </span>
@@ -509,7 +549,7 @@ function Checkout() {
           <div className="flex justify-between pt-2 font-serif text-xl">
             <span>Total</span>
             <span>
-              {showIndiaCheckout && quote?.order_total_paise != null
+              {showIndiaCheckout && quote?.order_total_paise != null && currency === "INR"
                 ? formatInrPaise(quote.order_total_paise)
                 : format(totalUsd)}
             </span>
@@ -539,12 +579,13 @@ function IndiaPayment({
   setCodTermsAccepted: (value: boolean) => void;
   onPay: (mode: "prepaid" | "cod_advance") => void;
 }) {
+  const { format, currency } = useCurrency();
+  const showMoney = (paise: number) => (currency === "INR" ? formatInrPaise(paise) : format(paiseToUsd(paise)));
   const offer = quote?.cod_checkout;
   const codOffered = Boolean(offer?.offered);
   const prepaidReady = Boolean(quote) && quote?.prepaid !== false && !quoteError;
-  const fullLabel =
-    quote?.order_total_paise != null ? formatInrPaise(quote.order_total_paise) : "the total";
-  const advanceLabel = offer?.offered ? formatInrPaise(offer.advance_paise) : "₹100";
+  const fullLabel = quote?.order_total_paise != null ? showMoney(quote.order_total_paise) : "the total";
+  const advanceLabel = offer?.offered ? showMoney(offer.advance_paise) : showMoney(10000);
 
   return (
     <div className="space-y-3">
@@ -588,7 +629,7 @@ function IndiaPayment({
           <span className="text-sm font-medium">Cash on Delivery (pay {advanceLabel} now, rest on delivery)</span>
           <span className="mt-1 block text-xs text-muted-foreground">
             {codOffered
-              ? `Pay ${advanceLabel} now. The courier collects ${formatInrPaise(offer?.balance_due_paise || 0)}.`
+              ? `Pay ${advanceLabel} now. The courier collects ${showMoney(offer?.balance_due_paise || 0)}.`
               : offer?.message || quoteError || "Enter a 6-digit PIN to see if Cash on Delivery is available."}
           </span>
         </span>
@@ -598,15 +639,15 @@ function IndiaPayment({
         <div className="space-y-3 border bg-card p-4 text-sm">
           <div className="flex justify-between">
             <span>Order total</span>
-            <span>{formatInrPaise(offer.order_total_paise)}</span>
+            <span>{showMoney(offer.order_total_paise)}</span>
           </div>
           <div className="flex justify-between">
             <span>Pay now</span>
-            <span>{formatInrPaise(offer.advance_paise)}</span>
+            <span>{showMoney(offer.advance_paise)}</span>
           </div>
           <div className="flex justify-between font-medium">
             <span>Pay on delivery</span>
-            <span>{formatInrPaise(offer.balance_due_paise)}</span>
+            <span>{showMoney(offer.balance_due_paise)}</span>
           </div>
           <label className="flex items-start gap-2 text-xs normal-case tracking-normal">
             <input
