@@ -35,7 +35,7 @@ const trust = [
 ];
 
 function Home() {
-  const { products } = useCatalog();
+  const { products, loading, error, refresh } = useCatalog();
   return (
     <>
       <section className="relative">
@@ -123,11 +123,32 @@ function Home() {
           <p className="eyebrow">Bestsellers</p>
           <h2 className="mt-3 text-4xl md:text-5xl">Featured pieces</h2>
         </div>
-        <div className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-3">
-          {products.map((p) => (
-            <ProductCard key={p.slug} product={p} />
-          ))}
-        </div>
+        {loading ? (
+          <div className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-3" aria-busy="true" aria-label="Loading featured pieces">
+            {[0, 1, 2].map((item) => (
+              <div key={item} className="animate-pulse">
+                <div className="aspect-square bg-muted" />
+                <div className="mx-auto mt-4 h-4 w-2/3 bg-muted" />
+                <div className="mx-auto mt-2 h-3 w-1/3 bg-muted" />
+              </div>
+            ))}
+          </div>
+        ) : error ? (
+          <div className="text-center" role="alert">
+            <p className="text-sm text-destructive">{error}</p>
+            <Button className="mt-4" variant="ink" type="button" onClick={() => void refresh()}>
+              Try again
+            </Button>
+          </div>
+        ) : products.length === 0 ? (
+          <p className="text-center text-sm text-muted-foreground">No pieces are available right now.</p>
+        ) : (
+          <div className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-3">
+            {products.map((p) => (
+              <ProductCard key={p.slug} product={p} />
+            ))}
+          </div>
+        )}
         <div className="mt-12 text-center">
           <Button asChild variant="ink" size="lg">
             <Link to="/shop">View all</Link>

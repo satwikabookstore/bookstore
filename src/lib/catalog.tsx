@@ -7,7 +7,8 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { mapApiProduct, type Product } from "./products";
+import { fetchCatalogProducts, loadPublicProducts } from "./public-catalog";
+import type { Product } from "./products";
 
 interface CatalogCtx {
   products: Product[];
@@ -28,11 +29,18 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await fetch("/api/products");
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to load products");
-      const list = (data.products || []).map((p: Record<string, unknown>) => mapApiProduct(p));
-      setProducts(list);
+      let source = "API";
+      try {
+        setProducts(await fetchCatalogProducts());
+      } catch (apiError) {
+        try {
+          setProducts(await loadPublicProducts());
+          source = "Supabase";
+        } catch {
+          throw apiError;
+        }
+      }
+      console.info(`Products source: ${source}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load products");
       setProducts([]);

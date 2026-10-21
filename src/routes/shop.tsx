@@ -56,7 +56,7 @@ function Shop() {
   if (error) {
     return (
       <div className="mx-auto max-w-7xl px-4 py-24 text-center text-destructive md:px-8">
-        {error}. Is the API running on port 5000?
+        {error}
       </div>
     );
   }

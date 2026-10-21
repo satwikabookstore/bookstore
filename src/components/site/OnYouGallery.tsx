@@ -3,6 +3,7 @@ import { BadgeCheck, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Button } from "@/components/ui/button";
 import { Stars } from "@/components/site/bits";
+import { fetchPublicReviews, loadPublicReviews } from "@/lib/public-catalog";
 
 export type CustomerReview = {
   id: string;
@@ -40,21 +41,28 @@ export function OnYouGallery() {
 
   useEffect(() => {
     let alive = true;
-    fetch("/api/reviews")
-      .then((r) => r.json())
-      .then((data) => {
+    void (async () => {
+      try {
+        let data;
+        let source = "API";
+        try {
+          data = await fetchPublicReviews();
+        } catch {
+          data = await loadPublicReviews();
+          source = "Supabase";
+        }
         if (!alive) return;
+        console.info(`Reviews source: ${source}`);
         setReviews(data.reviews || []);
         setAverage(data.average || 0);
         setCount(data.count || 0);
-      })
-      .catch(() => {
+      } catch {
         if (!alive) return;
         setReviews([]);
-      })
-      .finally(() => {
+      } finally {
         if (alive) setLoading(false);
-      });
+      }
+    })();
     return () => {
       alive = false;
     };

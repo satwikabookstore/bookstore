@@ -54,11 +54,41 @@ function orderRateLimit(ip, limit = 8, windowMs = 60_000) {
 }
 
 const PORT = Number(process.env.PORT) || 5000;
+const DEFAULT_ALLOWED_ORIGINS = [
+  "http://localhost:5173",
+  "http://127.0.0.1:5173",
+  "https://screenshot-to-pixel.ankit-kumar-21d.workers.dev",
+];
+
+function allowedOrigins() {
+  const fromEnv = String(process.env.ALLOWED_ORIGINS || "")
+    .split(",")
+    .map((origin) => origin.trim())
+    .filter(Boolean);
+  return fromEnv.length > 0 ? fromEnv : DEFAULT_ALLOWED_ORIGINS;
+}
+
+function logSafe(scope, err) {
+  const message =
+    (err && typeof err === "object" && (err.message || err.error?.description)) ||
+    (typeof err === "string" ? err : "request failed");
+  console.error(`[${scope}]`, {
+    status: err?.status || err?.statusCode || err?.response?.status || null,
+    message: String(message).replace(/Token\s+\S+/gi, "Token [redacted]").slice(0, 300),
+  });
+}
+
 const app = express();
 
 app.use(
   cors({
-    origin: ["http://localhost:5173", "http://127.0.0.1:5173"],
+    origin(origin, callback) {
+      if (!origin || allowedOrigins().includes(origin)) {
+        callback(null, true);
+        return;
+      }
+      callback(null, false);
+    },
     methods: ["GET", "POST", "PATCH", "DELETE", "OPTIONS"],
     allowedHeaders: ["Content-Type", "Authorization", "Idempotency-Key"],
   }),
@@ -133,13 +163,17 @@ app.post(
 
       return res.json({ ok: true, ignored: event.event });
     } catch (err) {
-      console.error("[razorpay/webhook]", err);
+      logSafe("razorpay/webhook", err);
       return res.status(500).json({ ok: false, error: "Webhook handler failed" });
     }
   },
 );
 
 app.use(express.json({ limit: "2mb" }));
+
+app.get("/health", (_req, res) => {
+  res.json({ ok: true });
+});
 
 app.get("/api/health", (_req, res) => {
   res.json({
@@ -276,7 +310,7 @@ app.get("/api/products", async (_req, res) => {
       })),
     });
   } catch (err) {
-    console.error("[products]", err);
+    logSafe("products", err);
     res.status(500).json({ ok: false, error: "Failed to list products" });
   }
 });
@@ -299,7 +333,7 @@ app.get("/api/reviews", async (_req, res) => {
     const stats = reviewStats(reviews);
     res.json({ ok: true, reviews, ...stats });
   } catch (err) {
-    console.error("[reviews]", err);
+    logSafe("reviews", err);
     res.status(500).json({ ok: false, error: "Failed to list reviews" });
   }
 });
@@ -331,7 +365,7 @@ app.post("/api/checkout/order", async (req, res) => {
       amountInrPaise: storeOrder.total_paise,
     });
   } catch (err) {
-    console.error("[checkout/order]", err);
+    logSafe("checkout/order", err);
     const status = err.status || 500;
     res.status(status).json({ ok: false, error: err.message || "Failed to create order" });
   }
@@ -384,7 +418,7 @@ app.post("/api/orders/track", async (req, res) => {
       },
     });
   } catch (err) {
-    console.error("[orders/track]", err);
+    logSafe("orders/track", err);
     res.status(500).json({ ok: false, error: "Track lookup failed" });
   }
 });
@@ -469,7 +503,7 @@ app.post("/api/razorpay/order", async (req, res) => {
 
     res.json(razorpayCheckoutPayload({ ...storeOrder, ...attached, razorpay_order_id: rzOrder.id }, rzOrder));
   } catch (err) {
-    console.error("[razorpay/order]", err?.error || err);
+    logSafe("razorpay/order", err);
     const status = err.status || err.statusCode || 500;
     res.status(status).json({
       ok: false,
@@ -546,7 +580,7 @@ app.post("/api/razorpay/verify", async (req, res) => {
         : null,
     });
   } catch (err) {
-    console.error("[razorpay/verify]", err);
+    logSafe("razorpay/verify", err);
     return res.status(500).json({ ok: false, error: "Verification failed" });
   }
 });
@@ -572,7 +606,7 @@ app.post("/api/paypal/order", async (req, res) => {
 
     res.json({ id: ppOrder.id });
   } catch (err) {
-    console.error("[paypal/order]", err?.response?.data || err);
+    logSafe("paypal/order", err);
     const status = err.status || err.response?.status || 500;
     res.status(status).json({
       ok: false,
@@ -616,7 +650,7 @@ app.post("/api/paypal/capture/:orderId", async (req, res) => {
       capture,
     });
   } catch (err) {
-    console.error("[paypal/capture]", err?.response?.data || err);
+    logSafe("paypal/capture", err);
     const status = err.status || err.response?.status || 500;
     res.status(status).json({
       ok: false,
@@ -627,12 +661,12 @@ app.post("/api/paypal/capture/:orderId", async (req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
-  console.error("[unhandled]", err);
+  logSafe("unhandled", err);
   res.status(err.status || 500).json({ ok: false, error: err.message || "Server error" });
 });
 
-app.listen(PORT, () => {
-  console.log(`API listening on http://localhost:${PORT}`);
+app.listen(PORT, "0.0.0.0", () => {
+  console.log(`API listening on port ${PORT}`);
   console.log(`Supabase: ${hasSupabase() ? "connected (service role)" : "local JSON fallback"}`);
   if (hasDelhivery()) {
     const syncMs = 30 * 60 * 1000;

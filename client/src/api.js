@@ -1,5 +1,7 @@
+import { apiUrl } from "./lib/api.js";
+
 async function request(path, options = {}) {
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
   });

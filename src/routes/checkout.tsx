@@ -8,6 +8,7 @@ import { PaymentIcons } from "@/components/site/PaymentIcons";
 import { useCart } from "@/lib/cart";
 import { FALLBACK_RATES, useCurrency } from "@/lib/currency";
 import { detectIsIndia, isIndiaCountryName } from "@/lib/india";
+import { apiUrl } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { FREE_SHIPPING_USD } from "@/lib/products";
 import { formatInrPaise } from "@/lib/cod-copy";
@@ -141,7 +142,7 @@ function Checkout() {
         setQuoteLoading(true);
         setQuoteError(null);
         try {
-          const res = await fetch("/api/shipping/rates", {
+          const res = await fetch(apiUrl("/api/shipping/rates"), {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({

@@ -7,6 +7,8 @@ declare global {
   }
 }
 
+import { apiUrl } from "@/lib/api";
+
 export function hasRazorpayKey() {
   return Boolean(import.meta.env.VITE_RAZORPAY_KEY_ID);
 }
@@ -63,7 +65,7 @@ export async function createRazorpayOrder(
     codTermsAccepted?: boolean;
   },
 ) {
-  const res = await fetch("/api/razorpay/order", {
+  const res = await fetch(apiUrl("/api/razorpay/order"), {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -93,7 +95,7 @@ export async function verifyRazorpayPayment(payload: {
   razorpay_payment_id: string;
   razorpay_signature: string;
 }) {
-  const res = await fetch("/api/razorpay/verify", {
+  const res = await fetch(apiUrl("/api/razorpay/verify"), {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),

@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
+import { apiUrl } from "@/lib/api";
 import { PageHeader } from "@/components/site/bits";
 
 const steps = [
@@ -52,7 +53,7 @@ export function TrackOrderPage() {
             setResult("none");
             setTrackingUrl(null);
             try {
-              const res = await fetch("/api/orders/track", {
+              const res = await fetch(apiUrl("/api/orders/track"), {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({

@@ -1,9 +1,10 @@
+import { apiUrl } from "./api";
 import { getAdminAccessToken } from "./supabase-client";
 
 async function adminFetch(path: string, init: RequestInit = {}) {
   const token = await getAdminAccessToken();
   if (!token) throw new Error("Not authenticated");
-  const res = await fetch(path, {
+  const res = await fetch(apiUrl(path), {
     ...init,
     headers: {
       ...(init.body instanceof FormData ? {} : { "Content-Type": "application/json" }),
@@ -45,7 +46,7 @@ export async function uploadProductImage(file: File) {
   if (!token) throw new Error("Not authenticated");
   const fd = new FormData();
   fd.append("file", file);
-  const res = await fetch("/api/admin/products/upload", {
+  const res = await fetch(apiUrl("/api/admin/products/upload"), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: fd,
@@ -100,7 +101,7 @@ export async function downloadOrdersCsv(params: Record<string, string | undefine
     if (v) q.set(k, v);
   }
   const qs = q.toString();
-  const res = await fetch(`/api/admin/orders/export.csv${qs ? `?${qs}` : ""}`, {
+  const res = await fetch(apiUrl(`/api/admin/orders/export.csv${qs ? `?${qs}` : ""}`), {
     headers: { Authorization: `Bearer ${token}` },
   });
   if (!res.ok) throw new Error("CSV export failed");
@@ -134,7 +135,7 @@ export async function uploadReviewImage(file: File) {
   if (!token) throw new Error("Not authenticated");
   const fd = new FormData();
   fd.append("file", file);
-  const res = await fetch("/api/admin/reviews/upload", {
+  const res = await fetch(apiUrl("/api/admin/reviews/upload"), {
     method: "POST",
     headers: { Authorization: `Bearer ${token}` },
     body: fd,
