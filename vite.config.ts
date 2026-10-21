@@ -1,5 +1,6 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
+import { cloudflare } from "@cloudflare/vite-plugin";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
@@ -43,6 +44,7 @@ export default defineConfig(({ mode }) => {
   },
   plugins: [
     razorpayBuildPlugin(razorpayKeyId, razorpayKeySecret),
+    cloudflare({ viteEnvironment: { name: "ssr" } }),
     tanstackStart({
       server: { entry: "server" },
     }),
