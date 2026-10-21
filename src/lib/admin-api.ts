@@ -1,5 +1,5 @@
 import { apiUrl } from "./api";
-import { getAdminAccessToken } from "./supabase-client";
+import { getAdminAccessToken, getAdminSession, getSupabaseBrowser } from "./supabase-client";
 
 async function adminFetch(path: string, init: RequestInit = {}) {
   const token = await getAdminAccessToken();
@@ -17,7 +17,15 @@ async function adminFetch(path: string, init: RequestInit = {}) {
   return data;
 }
 
-export function fetchAdminMe() {
+export async function fetchAdminMe() {
+  const sb = getSupabaseBrowser();
+  const session = await getAdminSession();
+  if (sb && session?.user?.id && session.user.id !== "dev-admin") {
+    const { data, error } = await sb.from("admins").select("user_id").eq("user_id", session.user.id).maybeSingle();
+    if (error) throw new Error(error.message);
+    if (!data) throw new Error("Not an admin");
+    return { ok: true as const, admin: { id: session.user.id, email: session.user.email ?? null } };
+  }
   return adminFetch("/api/admin/me");
 }
 
