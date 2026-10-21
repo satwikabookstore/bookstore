@@ -34,6 +34,9 @@ import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as ApiProductsRouteImport } from './routes/api/products'
 import { Route as ApiReviewsRouteImport } from './routes/api/reviews'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
+import { Route as ApiRazorpayKeyRouteImport } from './routes/api/razorpay/key'
+import { Route as ApiRazorpayOrderRouteImport } from './routes/api/razorpay/order'
+import { Route as ApiRazorpayVerifyRouteImport } from './routes/api/razorpay/verify'
 import { Route as ApiShippingRatesRouteImport } from './routes/api/shipping/rates'
 
 const IndexRoute = IndexRouteImport.update({
@@ -161,6 +164,21 @@ const ProductsSlugRoute = ProductsSlugRouteImport.update({
   path: '/products/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiRazorpayKeyRoute = ApiRazorpayKeyRouteImport.update({
+  id: '/api/razorpay/key',
+  path: '/api/razorpay/key',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRazorpayOrderRoute = ApiRazorpayOrderRouteImport.update({
+  id: '/api/razorpay/order',
+  path: '/api/razorpay/order',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiRazorpayVerifyRoute = ApiRazorpayVerifyRouteImport.update({
+  id: '/api/razorpay/verify',
+  path: '/api/razorpay/verify',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiShippingRatesRoute = ApiShippingRatesRouteImport.update({
   id: '/api/shipping/rates',
   path: '/api/shipping/rates',
@@ -193,6 +211,9 @@ export interface FileRoutesByFullPath {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/razorpay/key': typeof ApiRazorpayKeyRoute
+  '/api/razorpay/order': typeof ApiRazorpayOrderRoute
+  '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
   '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRoutesByTo {
@@ -220,6 +241,9 @@ export interface FileRoutesByTo {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin': typeof AdminIndexRoute
+  '/api/razorpay/key': typeof ApiRazorpayKeyRoute
+  '/api/razorpay/order': typeof ApiRazorpayOrderRoute
+  '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
   '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRoutesById {
@@ -249,6 +273,9 @@ export interface FileRoutesById {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/razorpay/key': typeof ApiRazorpayKeyRoute
+  '/api/razorpay/order': typeof ApiRazorpayOrderRoute
+  '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
   '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRouteTypes {
@@ -279,6 +306,9 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/razorpay/key'
+    | '/api/razorpay/order'
+    | '/api/razorpay/verify'
     | '/api/shipping/rates'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -306,6 +336,9 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin'
+    | '/api/razorpay/key'
+    | '/api/razorpay/order'
+    | '/api/razorpay/verify'
     | '/api/shipping/rates'
   id:
     | '__root__'
@@ -334,6 +367,9 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/razorpay/key'
+    | '/api/razorpay/order'
+    | '/api/razorpay/verify'
     | '/api/shipping/rates'
   fileRoutesById: FileRoutesById
 }
@@ -357,6 +393,9 @@ export interface RootRouteChildren {
   ApiProductsRoute: typeof ApiProductsRoute
   ApiReviewsRoute: typeof ApiReviewsRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
+  ApiRazorpayKeyRoute: typeof ApiRazorpayKeyRoute
+  ApiRazorpayOrderRoute: typeof ApiRazorpayOrderRoute
+  ApiRazorpayVerifyRoute: typeof ApiRazorpayVerifyRoute
   ApiShippingRatesRoute: typeof ApiShippingRatesRoute
 }
 
@@ -537,6 +576,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProductsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/razorpay/key': {
+      id: '/api/razorpay/key'
+      path: '/api/razorpay/key'
+      fullPath: '/api/razorpay/key'
+      preLoaderRoute: typeof ApiRazorpayKeyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/razorpay/order': {
+      id: '/api/razorpay/order'
+      path: '/api/razorpay/order'
+      fullPath: '/api/razorpay/order'
+      preLoaderRoute: typeof ApiRazorpayOrderRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/razorpay/verify': {
+      id: '/api/razorpay/verify'
+      path: '/api/razorpay/verify'
+      fullPath: '/api/razorpay/verify'
+      preLoaderRoute: typeof ApiRazorpayVerifyRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/shipping/rates': {
       id: '/api/shipping/rates'
       path: '/api/shipping/rates'
@@ -589,6 +649,9 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProductsRoute: ApiProductsRoute,
   ApiReviewsRoute: ApiReviewsRoute,
   ProductsSlugRoute: ProductsSlugRoute,
+  ApiRazorpayKeyRoute: ApiRazorpayKeyRoute,
+  ApiRazorpayOrderRoute: ApiRazorpayOrderRoute,
+  ApiRazorpayVerifyRoute: ApiRazorpayVerifyRoute,
   ApiShippingRatesRoute: ApiShippingRatesRoute,
 }
 export const routeTree = rootRouteImport

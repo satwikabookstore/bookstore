@@ -1,0 +1,378 @@
+import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog";
+
+const COD_ADVANCE_PAISE = 10000;
+
+function readEnvValue(env: unknown, name: string) {
+  if (!env || typeof env !== "object" || !(name in env)) return "";
+  const value = (env as Record<string, unknown>)[name];
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function publicKeyId(env: unknown) {
+  return (
+    readEnvValue(env, "VITE_RAZORPAY_KEY_ID") ||
+    readEnvValue(env, "RAZORPAY_KEY_ID") ||
+    String(import.meta.env.VITE_RAZORPAY_KEY_ID || "").trim()
+  );
+}
+
+/** Secret stays on the worker. Never read it from a VITE_ variable. */
+function keySecret(env: unknown) {
+  return readEnvValue(env, "RAZORPAY_KEY_SECRET");
+}
+
+function serviceCredentials(env: unknown) {
+  const url = (
+    readEnvValue(env, "SUPABASE_URL") ||
+    readEnvValue(env, "VITE_SUPABASE_URL") ||
+    String(import.meta.env.VITE_SUPABASE_URL || "")
+  )
+    .trim()
+    .replace(/\/$/, "");
+  const key = readEnvValue(env, "SUPABASE_SERVICE_ROLE_KEY");
+  if (!url || !key) return null;
+  return { url, key };
+}
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8" },
+  });
+}
+
+function orderNumber() {
+  return `SN-${crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase()}`;
+}
+
+type PricedLine = { productId: string | null; name: string; price_paise: number; qty: number };
+
+async function priceCart(body: unknown, env: unknown) {
+  const config = publicSupabaseFromEnv(env);
+  if (!config) throw Object.assign(new Error("Catalog is not configured"), { status: 503 });
+  const cart = body && typeof body === "object" && Array.isArray((body as { cart?: unknown }).cart)
+    ? ((body as { cart: { productId?: unknown; qty?: unknown }[] }).cart)
+    : [];
+  if (cart.length === 0) throw Object.assign(new Error("Your bag is empty"), { status: 400 });
+
+  const response = await fetch(
+    `${config.url}/rest/v1/products?select=id,slug,name,price_paise&active=eq.true`,
+    {
+      headers: {
+        apikey: config.key,
+        Authorization: `Bearer ${config.key}`,
+        Accept: "application/json",
+      },
+    },
+  );
+  if (!response.ok) throw Object.assign(new Error("Could not price the bag"), { status: 502 });
+  const products = (await response.json()) as Record<string, unknown>[];
+  const bySlug = new Map(products.map((product) => [String(product["slug"] || ""), product]));
+
+  const items: PricedLine[] = [];
+  for (const line of cart) {
+    const slug = typeof line.productId === "string" ? line.productId : "";
+    const product = bySlug.get(slug);
+    const price = Number(product?.["price_paise"]);
+    if (!product || !Number.isFinite(price)) {
+      throw Object.assign(new Error("A product in the bag is no longer available"), { status: 400 });
+    }
+    const qty = Math.min(10, Math.max(1, Math.round(Number(line.qty) || 1)));
+    const id = product["id"];
+    items.push({
+      productId: typeof id === "string" ? id : null,
+      name: String(product["name"] || slug),
+      price_paise: price,
+      qty,
+    });
+  }
+  const subtotal = items.reduce((sum, item) => sum + item.price_paise * item.qty, 0);
+  const quote = worldwideShippingQuote(subtotal);
+  const orderTotal = quote.order_total_paise ?? subtotal;
+  return { items, subtotal, orderTotal, shipping: quote.shipping_charge_paise };
+}
+
+function customerFrom(body: unknown) {
+  const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const customer = record["customer"] && typeof record["customer"] === "object"
+    ? (record["customer"] as Record<string, unknown>)
+    : {};
+  const address = record["address"] && typeof record["address"] === "object"
+    ? (record["address"] as Record<string, unknown>)
+    : {};
+  const name = String(customer["name"] || "").trim();
+  const email = String(customer["email"] || "").trim();
+  const phone = String(customer["phone"] || "").trim();
+  const line1 = String(address["line1"] || address["address"] || "").trim();
+  const city = String(address["city"] || "").trim();
+  const postal = String(address["postal"] || "").trim();
+  const country = String(address["country"] || "").trim();
+  const state = String(address["state"] || "").trim();
+  if (!name || !email || phone.replace(/\D/g, "").length < 10 || line1.length < 3 || !city || postal.length < 2) {
+    throw Object.assign(new Error("Check the name, email, phone, and address"), { status: 400 });
+  }
+  return { name, email, phone, address: { line1, city, state, postal, country } };
+}
+
+async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
+  const keyId = publicKeyId(env);
+  const secret = keySecret(env);
+  if (!keyId || !secret) {
+    throw Object.assign(new Error("Razorpay is not configured on the live site"), { status: 503 });
+  }
+  const response = await fetch(`https://api.razorpay.com/v1/${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Basic ${btoa(`${keyId}:${secret}`)}`,
+      "Content-Type": "application/json",
+      ...(init?.headers || {}),
+    },
+  });
+  const data = (await response.json().catch(() => ({}))) as {
+    error?: { description?: string };
+    id?: string;
+    amount?: number;
+    currency?: string;
+    status?: string;
+    order_id?: string;
+    notes?: Record<string, string>;
+  };
+  if (!response.ok) {
+    throw Object.assign(new Error(data.error?.description || "Razorpay request failed"), { status: response.status });
+  }
+  return data;
+}
+
+async function insertOrder(
+  env: unknown,
+  row: Record<string, unknown>,
+  items: PricedLine[],
+) {
+  const service = serviceCredentials(env);
+  if (!service) return null;
+  let payload = { ...row };
+  let inserted: { id?: string } | null = null;
+  for (let attempt = 0; attempt < 12; attempt += 1) {
+    const response = await fetch(`${service.url}/rest/v1/orders`, {
+      method: "POST",
+      headers: {
+        apikey: service.key,
+        Authorization: `Bearer ${service.key}`,
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify(payload),
+    });
+    if (response.ok) {
+      const rows = (await response.json()) as { id?: string }[];
+      inserted = rows[0] || null;
+      break;
+    }
+    const text = await response.text();
+    const missing = text.match(/'([a-z0-9_]+)' column/i)?.[1];
+    if (!missing || !(missing in payload)) {
+      console.error("[worker-payments] order insert failed");
+      return null;
+    }
+    delete payload[missing];
+  }
+  if (!inserted?.id) return null;
+  await fetch(`${service.url}/rest/v1/order_items`, {
+    method: "POST",
+    headers: {
+      apikey: service.key,
+      Authorization: `Bearer ${service.key}`,
+      "Content-Type": "application/json",
+      Prefer: "return=minimal",
+    },
+    body: JSON.stringify(
+      items.map((item) => ({
+        order_id: inserted?.id,
+        ...(item.productId ? { product_id: item.productId } : {}),
+        name_snapshot: item.name,
+        price_paise_snapshot: item.price_paise,
+        quantity: item.qty,
+      })),
+    ),
+  }).catch(() => undefined);
+  return inserted.id;
+}
+
+async function createOrder(request: Request, env: unknown) {
+  const body = await request.json().catch(() => ({}));
+  const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const mode = record["payment_mode"] === "cod_advance" ? "cod_advance" : "prepaid";
+  if (mode === "cod_advance" && record["cod_terms_accepted"] !== true) {
+    return json({ ok: false, error: "Confirm the advance terms to use Cash on Delivery" }, 400);
+  }
+  const customer = customerFrom(body);
+  if (mode === "cod_advance" && !customer.address.state) {
+    return json({ ok: false, error: "State is required for Cash on Delivery" }, 400);
+  }
+  const priced = await priceCart(body, env);
+  const advance = COD_ADVANCE_PAISE;
+  const cod = mode === "cod_advance" && priced.orderTotal > advance;
+  const charge = cod ? advance : priced.orderTotal;
+  const balance = cod ? priced.orderTotal - advance : 0;
+  const number = orderNumber();
+  const storeOrderId = await insertOrder(
+    env,
+    {
+      customer_name: customer.name,
+      phone: customer.phone,
+      email: customer.email,
+      address: {
+        ...customer.address,
+        order_number: number,
+        ...(cod
+          ? {
+              cod: {
+                payment_mode: "cod_advance",
+                payment_status: "advance_pending",
+                advance_paise: advance,
+                balance_due_paise: balance,
+              },
+            }
+          : {}),
+      },
+      total_paise: priced.orderTotal,
+      currency: "INR",
+      payment_status: "pending",
+      order_status: "new",
+      payment_method: cod ? "cod_advance" : "razorpay",
+    },
+    priced.items,
+  );
+
+  const rzOrder = await razorpayRequest(env, "orders", {
+    method: "POST",
+    body: JSON.stringify({
+      amount: charge,
+      currency: "INR",
+      receipt: `rcpt_${number}`.slice(0, 40),
+      notes: {
+        order_number: number,
+        payment_mode: cod ? "cod_advance" : "prepaid",
+        advance_paise: String(cod ? advance : 0),
+        balance_due_paise: String(balance),
+        total_paise: String(priced.orderTotal),
+        store_order_id: storeOrderId || "",
+      },
+    }),
+  });
+
+  return json({
+    ok: true,
+    id: rzOrder.id,
+    amount: rzOrder.amount ?? charge,
+    currency: rzOrder.currency || "INR",
+    storeOrderId,
+    orderNumber: number,
+    payment_mode: cod ? "cod_advance" : "prepaid",
+    advance_paise: cod ? advance : 0,
+    balance_due_paise: balance,
+    total_paise: priced.orderTotal,
+    shipping_charge_paise: priced.shipping,
+  });
+}
+
+async function hmacHex(secret: string, payload: string) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    new TextEncoder().encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("HMAC", key, new TextEncoder().encode(payload));
+  return [...new Uint8Array(signature)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function safeEqual(a: string, b: string) {
+  if (a.length !== b.length) return false;
+  let diff = 0;
+  for (let i = 0; i < a.length; i += 1) diff |= a.charCodeAt(i) ^ b.charCodeAt(i);
+  return diff === 0;
+}
+
+async function verifyOrder(request: Request, env: unknown) {
+  const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
+  const orderId = String(body["razorpay_order_id"] || "");
+  const paymentId = String(body["razorpay_payment_id"] || "");
+  const signature = String(body["razorpay_signature"] || "");
+  if (!orderId || !paymentId || !signature) {
+    return json({ ok: false, error: "Missing payment fields" }, 400);
+  }
+  const secret = keySecret(env);
+  if (!secret) return json({ ok: false, error: "Razorpay is not configured on the live site" }, 503);
+  const expected = await hmacHex(secret, `${orderId}|${paymentId}`);
+  if (!safeEqual(expected, signature)) return json({ ok: false });
+
+  const payment = await razorpayRequest(env, `payments/${paymentId}`);
+  if (payment.order_id !== orderId || !["captured", "authorized"].includes(String(payment.status))) {
+    return json({ ok: false, error: "Payment is not captured" });
+  }
+  const rzOrder = await razorpayRequest(env, `orders/${orderId}`);
+  const notes = rzOrder.notes || {};
+  const service = serviceCredentials(env);
+  const storeOrderId = notes["store_order_id"] || "";
+  if (service && storeOrderId) {
+    await fetch(`${service.url}/rest/v1/orders?id=eq.${encodeURIComponent(storeOrderId)}`, {
+      method: "PATCH",
+      headers: {
+        apikey: service.key,
+        Authorization: `Bearer ${service.key}`,
+        "Content-Type": "application/json",
+        Prefer: "return=minimal",
+      },
+      body: JSON.stringify({
+        payment_status: "paid",
+        razorpay_order_id: orderId,
+        razorpay_payment_id: paymentId,
+      }),
+    }).catch(() => undefined);
+  }
+  const number = notes["order_number"] || null;
+  const paymentMode = notes["payment_mode"] === "cod_advance" ? "cod_advance" : "prepaid";
+  return json({
+    ok: true,
+    storeOrderId: storeOrderId || null,
+    orderNumber: number,
+    payment_mode: paymentMode,
+    advance_paise: Number(notes["advance_paise"] || 0),
+    balance_due_paise: Number(notes["balance_due_paise"] || 0),
+    total_paise: Number(notes["total_paise"] || payment.amount || 0),
+    confirmation_message:
+      paymentMode === "cod_advance"
+        ? `Order ${number}. The ₹100 advance is paid. The rest is collected on delivery.`
+        : `Order ${number}. Payment received.`,
+  });
+}
+
+/** Public Razorpay key plus order create/verify when Express is not deployed. */
+export async function publicPaymentResponse(request: Request, env: unknown): Promise<Response | null> {
+  const pathname = new URL(request.url).pathname;
+  if (pathname === "/api/razorpay/key" && request.method === "GET") {
+    return json({ keyId: publicKeyId(env) });
+  }
+  if (pathname === "/api/razorpay/order" && request.method === "POST") {
+    try {
+      return await createOrder(request, env);
+    } catch (error) {
+      const status = typeof error === "object" && error && "status" in error ? Number(error.status) || 500 : 500;
+      const message = error instanceof Error ? error.message : "Could not create Razorpay order";
+      console.error("[worker-payments]", message);
+      return json({ ok: false, error: message }, status);
+    }
+  }
+  if (pathname === "/api/razorpay/verify" && request.method === "POST") {
+    try {
+      return await verifyOrder(request, env);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Verification failed";
+      console.error("[worker-payments]", message);
+      return json({ ok: false, error: message }, 500);
+    }
+  }
+  return null;
+}

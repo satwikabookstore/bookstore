@@ -12,7 +12,7 @@ import { apiUrl } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { FREE_SHIPPING_USD } from "@/lib/products";
 import { formatInrPaise } from "@/lib/cod-copy";
-import { hasRazorpayKey, openRazorpayCheckout } from "@/lib/razorpay-checkout";
+import { hasRazorpayKey, loadRazorpayKey, openRazorpayCheckout } from "@/lib/razorpay-checkout";
 import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/checkout")({
@@ -68,18 +68,18 @@ function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
     free_shipping: free,
     courier_name: "Worldwide shipping",
     prepaid: true,
-    cod: false,
+    cod: orderTotal > 10000,
     charge_known: true,
     delhivery_serviceable: false,
     free_shipping_threshold_paise: Math.round(FREE_SHIPPING_USD * FALLBACK_RATES.INR * 100),
     cod_checkout: {
-      offered: false,
-      enabled: false,
+      offered: orderTotal > 10000,
+      enabled: true,
       advance_paise: 10000,
       balance_due_paise: Math.max(0, orderTotal - 10000),
       order_total_paise: orderTotal,
-      terms: "",
-      message: "Cash on Delivery is not offered for this address. You can still pay in full.",
+      terms: "I agree the advance is non-refundable if I refuse delivery",
+      message: orderTotal > 10000 ? null : "This order is paid in full because it is within the advance.",
     },
   };
 }
@@ -122,6 +122,11 @@ function Checkout() {
   });
   const [method, setMethod] = useState<MethodId>("razorpay");
   const [codTermsAccepted, setCodTermsAccepted] = useState(false);
+  const [razorpayReady, setRazorpayReady] = useState(hasRazorpayKey);
+
+  useEffect(() => {
+    void loadRazorpayKey().then((key) => setRazorpayReady(Boolean(key)));
+  }, []);
 
   const showIndiaCheckout = isIndia || isIndiaCountryName(form.country);
 
@@ -303,12 +308,16 @@ function Checkout() {
       toast.error("Confirm the advance terms to use Cash on Delivery");
       return;
     }
+    if (paymentMode === "cod_advance" && !form.state.trim()) {
+      toast.error("State is required for Cash on Delivery");
+      return;
+    }
     if (paymentMode === "prepaid" && quote && quote.prepaid === false) {
       toast.error("Prepaid delivery is not available for this pincode");
       return;
     }
-    if (!hasRazorpayKey()) {
-      toast.error("Razorpay key missing in .env");
+    if (!razorpayReady) {
+      toast.error("Razorpay key is not set on the live site");
       return;
     }
 
@@ -476,6 +485,7 @@ function Checkout() {
               paying={paying}
               codTermsAccepted={codTermsAccepted}
               setCodTermsAccepted={setCodTermsAccepted}
+              razorpayReady={razorpayReady}
               onPay={(mode) => {
                 setMethod(mode);
                 void payRazorpay(mode);
@@ -568,6 +578,7 @@ function IndiaPayment({
   paying,
   codTermsAccepted,
   setCodTermsAccepted,
+  razorpayReady,
   onPay,
 }: {
   method: MethodId;
@@ -577,6 +588,7 @@ function IndiaPayment({
   paying: boolean;
   codTermsAccepted: boolean;
   setCodTermsAccepted: (value: boolean) => void;
+  razorpayReady: boolean;
   onPay: (mode: "prepaid" | "cod_advance") => void;
 }) {
   const { format, currency } = useCurrency();
@@ -666,7 +678,7 @@ function IndiaPayment({
         variant="gold"
         size="lg"
         className="w-full"
-        disabled={paying || !hasRazorpayKey() || (method === "cod_advance" ? !codOffered : !prepaidReady)}
+        disabled={paying || !razorpayReady || (method === "cod_advance" ? !codOffered : !prepaidReady)}
         onClick={() => onPay(method === "cod_advance" ? "cod_advance" : "prepaid")}
       >
         {paying
@@ -675,7 +687,7 @@ function IndiaPayment({
             ? `Pay ${advanceLabel} now`
             : `Pay ${fullLabel} with Razorpay`}
       </Button>
-      {!hasRazorpayKey() && <p className="text-xs text-destructive">Razorpay key missing in .env</p>}
+      {!razorpayReady && <p className="text-xs text-destructive">Razorpay key is not set on the live site</p>}
     </div>
   );
 }

@@ -100,7 +100,7 @@ export async function previewIndiaCheckout(body) {
     advancePaise: priced.settings.cod_advance_paise,
     enabled: priced.settings.cod_enabled,
     maxOrderPaise: priced.settings.cod_max_order_paise,
-    pinSupportsCod: Boolean(priced.quote.cod),
+    pinSupportsCod: true,
     terms: priced.settings.cod_terms,
   });
   return {
@@ -153,7 +153,7 @@ export async function prepareIndiaCheckout(body, requestedMode) {
     advancePaise: priced.settings.cod_advance_paise,
     enabled: priced.settings.cod_enabled,
     maxOrderPaise: priced.settings.cod_max_order_paise,
-    pinSupportsCod: Boolean(priced.quote.cod),
+    pinSupportsCod: true,
     requestedMode: mode,
   });
   if (split.error) {

@@ -3,6 +3,7 @@ import "./lib/error-capture";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { publicCatalogResponse } from "./worker-catalog";
+import { publicPaymentResponse } from "./worker-payments";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -48,6 +49,8 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const payment = await publicPaymentResponse(request, env);
+      if (payment) return payment;
       const catalog = await publicCatalogResponse(request, env);
       if (catalog) return catalog;
       const handler = await getServerEntry();

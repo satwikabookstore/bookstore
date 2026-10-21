@@ -70,6 +70,7 @@ const INR_PER_USD = 83.5;
 const FREE_SHIPPING_USD = 75;
 const WORLDWIDE_SHIPPING_USD = 8;
 const COD_ADVANCE_PAISE = 10000;
+const COD_TERMS = "I agree the advance is non-refundable if I refuse delivery";
 
 function paiseFromUsd(usd: number) {
   return Math.round(usd * INR_PER_USD * 100);
@@ -81,6 +82,33 @@ function cartLines(body: unknown): CartLine[] {
   if (!body || typeof body !== "object") return [];
   const cart = (body as { cart?: unknown }).cart;
   return Array.isArray(cart) ? (cart as CartLine[]) : [];
+}
+
+function codOffer(orderTotal: number | null) {
+  const advance = COD_ADVANCE_PAISE;
+  if (orderTotal == null || orderTotal <= advance) {
+    return {
+      offered: false,
+      enabled: true,
+      advance_paise: advance,
+      balance_due_paise: 0,
+      order_total_paise: orderTotal ?? 0,
+      terms: COD_TERMS,
+      message:
+        orderTotal == null
+          ? "Enter a 6-digit PIN to see Cash on Delivery."
+          : "This order is paid in full because it is within the advance.",
+    };
+  }
+  return {
+    offered: true,
+    enabled: true,
+    advance_paise: advance,
+    balance_due_paise: orderTotal - advance,
+    order_total_paise: orderTotal,
+    terms: COD_TERMS,
+    message: null,
+  };
 }
 
 /** Flat worldwide quote. Delhivery coverage is not required to accept the order. */
@@ -97,7 +125,7 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
     serviceable: true,
     delhivery_serviceable: false,
     prepaid: true,
-    cod: false,
+    cod: orderTotal != null && orderTotal > COD_ADVANCE_PAISE,
     courier_name: "Worldwide shipping",
     etd: null,
     estimated_delivery_days: null,
@@ -107,15 +135,7 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
     free_shipping: Boolean(free),
     free_shipping_threshold_paise: threshold,
     ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
-    cod_checkout: {
-      offered: false,
-      enabled: false,
-      advance_paise: COD_ADVANCE_PAISE,
-      balance_due_paise: orderTotal == null ? 0 : Math.max(0, orderTotal - COD_ADVANCE_PAISE),
-      order_total_paise: orderTotal ?? 0,
-      terms: "",
-      message: "Cash on Delivery is not offered for this address. You can still pay in full.",
-    },
+    cod_checkout: codOffer(orderTotal),
   };
 }
 

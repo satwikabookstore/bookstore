@@ -39,7 +39,7 @@ export function worldwideQuote({ cartSubtotalPaise = 0, weightGrams = 200, thres
     serviceable: true,
     delhivery_serviceable: false,
     prepaid: true,
-    cod: false,
+    cod: true,
     courier_name: "Worldwide shipping",
     etd: null,
     estimated_delivery_days: null,

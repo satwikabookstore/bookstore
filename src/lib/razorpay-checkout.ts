@@ -13,6 +13,21 @@ export function hasRazorpayKey() {
   return Boolean(import.meta.env.VITE_RAZORPAY_KEY_ID);
 }
 
+let keyRequest: Promise<string> | null = null;
+
+/** Build-time key, or the public key served by the worker at runtime. */
+export function loadRazorpayKey() {
+  const baked = String(import.meta.env.VITE_RAZORPAY_KEY_ID || "").trim();
+  if (baked) return Promise.resolve(baked);
+  if (!keyRequest) {
+    keyRequest = fetch(apiUrl("/api/razorpay/key"))
+      .then((res) => res.json().catch(() => ({})))
+      .then((data: { keyId?: unknown }) => (typeof data.keyId === "string" ? data.keyId.trim() : ""))
+      .catch(() => "");
+  }
+  return keyRequest;
+}
+
 export function loadRazorpayScript() {
   return new Promise<void>((resolve, reject) => {
     if (window.Razorpay) {
@@ -138,8 +153,8 @@ export async function openRazorpayCheckout(opts: {
   idempotencyKey?: string;
   codTermsAccepted?: boolean;
 }): Promise<RazorpayPayResult> {
-  const key = import.meta.env.VITE_RAZORPAY_KEY_ID as string | undefined;
-  if (!key) throw new Error("Missing VITE_RAZORPAY_KEY_ID");
+  const key = await loadRazorpayKey();
+  if (!key) throw new Error("Razorpay key is not set on the live site");
 
   await loadRazorpayScript();
   const order = await createRazorpayOrder(opts.cart, opts.customer, {
