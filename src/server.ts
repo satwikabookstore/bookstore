@@ -2,6 +2,7 @@ import "./lib/error-capture";
 
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
+import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
 import { publicPaymentResponse } from "./worker-payments";
 
@@ -49,6 +50,8 @@ function isH3SwallowedErrorBody(body: string): boolean {
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
+      const admin = await publicAdminResponse(request, env);
+      if (admin) return admin;
       const payment = await publicPaymentResponse(request, env);
       if (payment) return payment;
       const catalog = await publicCatalogResponse(request, env);

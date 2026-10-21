@@ -34,6 +34,7 @@ import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as ApiProductsRouteImport } from './routes/api/products'
 import { Route as ApiReviewsRouteImport } from './routes/api/reviews'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
+import { Route as ApiAdminMeRouteImport } from './routes/api/admin/me'
 import { Route as ApiRazorpayKeyRouteImport } from './routes/api/razorpay/key'
 import { Route as ApiRazorpayOrderRouteImport } from './routes/api/razorpay/order'
 import { Route as ApiRazorpayVerifyRouteImport } from './routes/api/razorpay/verify'
@@ -164,6 +165,11 @@ const ProductsSlugRoute = ProductsSlugRouteImport.update({
   path: '/products/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiAdminMeRoute = ApiAdminMeRouteImport.update({
+  id: '/api/admin/me',
+  path: '/api/admin/me',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpayKeyRoute = ApiRazorpayKeyRouteImport.update({
   id: '/api/razorpay/key',
   path: '/api/razorpay/key',
@@ -211,6 +217,7 @@ export interface FileRoutesByFullPath {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/admin/me': typeof ApiAdminMeRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -241,6 +248,7 @@ export interface FileRoutesByTo {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin': typeof AdminIndexRoute
+  '/api/admin/me': typeof ApiAdminMeRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -273,6 +281,7 @@ export interface FileRoutesById {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/admin/me': typeof ApiAdminMeRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -306,6 +315,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/admin/me'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -336,6 +346,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin'
+    | '/api/admin/me'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -367,6 +378,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/admin/me'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -393,6 +405,7 @@ export interface RootRouteChildren {
   ApiProductsRoute: typeof ApiProductsRoute
   ApiReviewsRoute: typeof ApiReviewsRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
+  ApiAdminMeRoute: typeof ApiAdminMeRoute
   ApiRazorpayKeyRoute: typeof ApiRazorpayKeyRoute
   ApiRazorpayOrderRoute: typeof ApiRazorpayOrderRoute
   ApiRazorpayVerifyRoute: typeof ApiRazorpayVerifyRoute
@@ -576,6 +589,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ProductsSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/admin/me': {
+      id: '/api/admin/me'
+      path: '/api/admin/me'
+      fullPath: '/api/admin/me'
+      preLoaderRoute: typeof ApiAdminMeRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/razorpay/key': {
       id: '/api/razorpay/key'
       path: '/api/razorpay/key'
@@ -649,6 +669,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProductsRoute: ApiProductsRoute,
   ApiReviewsRoute: ApiReviewsRoute,
   ProductsSlugRoute: ProductsSlugRoute,
+  ApiAdminMeRoute: ApiAdminMeRoute,
   ApiRazorpayKeyRoute: ApiRazorpayKeyRoute,
   ApiRazorpayOrderRoute: ApiRazorpayOrderRoute,
   ApiRazorpayVerifyRoute: ApiRazorpayVerifyRoute,
