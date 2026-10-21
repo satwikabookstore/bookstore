@@ -3,7 +3,6 @@ import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog"
 const COD_ADVANCE_PAISE = 10000;
 
 const BAKED_KEY_ID = "__BAKED_RAZORPAY_KEY_ID__";
-const BAKED_KEY_SECRET = "__BAKED_RAZORPAY_KEY_SECRET__";
 
 function readEnvValue(env: unknown, name: string) {
   const sources: unknown[] = [];
@@ -36,9 +35,9 @@ function publicKeyId(env: unknown) {
   );
 }
 
-/** Secret stays on the server build. Never read it from a VITE_ variable. */
+/** Runtime Cloudflare binding only. Never baked into the build. */
 function keySecret(env: unknown) {
-  return readEnvValue(env, "RAZORPAY_KEY_SECRET") || baked(BAKED_KEY_SECRET);
+  return readEnvValue(env, "RAZORPAY_KEY_SECRET");
 }
 
 function serviceCredentials(env: unknown) {
