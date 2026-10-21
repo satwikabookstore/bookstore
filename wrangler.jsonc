@@ -1,0 +1,12 @@
+{
+	"$schema": "node_modules/wrangler/config-schema.json",
+	"name": "screenshot-to-pixel",
+	"compatibility_date": "2026-10-21",
+	"compatibility_flags": ["nodejs_compat"],
+	"main": "@tanstack/react-start/server-entry",
+	"observability": {
+		"enabled": true,
+	},
+	// Keep variables and secrets already saved in the Cloudflare dashboard.
+	"keep_vars": true,
+}
