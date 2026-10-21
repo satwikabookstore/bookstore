@@ -31,7 +31,10 @@ import { Route as AdminOrdersRouteImport } from './routes/admin/orders'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
 import { Route as AdminReviewsRouteImport } from './routes/admin/reviews'
 import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
+import { Route as ApiProductsRouteImport } from './routes/api/products'
+import { Route as ApiReviewsRouteImport } from './routes/api/reviews'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
+import { Route as ApiShippingRatesRouteImport } from './routes/api/shipping/rates'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -143,9 +146,24 @@ const AdminSettingsRoute = AdminSettingsRouteImport.update({
   path: '/settings',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const ApiProductsRoute = ApiProductsRouteImport.update({
+  id: '/api/products',
+  path: '/api/products',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiReviewsRoute = ApiReviewsRouteImport.update({
+  id: '/api/reviews',
+  path: '/api/reviews',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ProductsSlugRoute = ProductsSlugRouteImport.update({
   id: '/products/$slug',
   path: '/products/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiShippingRatesRoute = ApiShippingRatesRouteImport.update({
+  id: '/api/shipping/rates',
+  path: '/api/shipping/rates',
   getParentRoute: () => rootRouteImport,
 } as any)
 
@@ -171,8 +189,11 @@ export interface FileRoutesByFullPath {
   '/admin/products': typeof AdminProductsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/api/products': typeof ApiProductsRoute
+  '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -195,8 +216,11 @@ export interface FileRoutesByTo {
   '/admin/products': typeof AdminProductsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/api/products': typeof ApiProductsRoute
+  '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin': typeof AdminIndexRoute
+  '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -221,8 +245,11 @@ export interface FileRoutesById {
   '/admin/products': typeof AdminProductsRoute
   '/admin/reviews': typeof AdminReviewsRoute
   '/admin/settings': typeof AdminSettingsRoute
+  '/api/products': typeof ApiProductsRoute
+  '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/shipping/rates': typeof ApiShippingRatesRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -248,8 +275,11 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reviews'
     | '/admin/settings'
+    | '/api/products'
+    | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/shipping/rates'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -272,8 +302,11 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reviews'
     | '/admin/settings'
+    | '/api/products'
+    | '/api/reviews'
     | '/products/$slug'
     | '/admin'
+    | '/api/shipping/rates'
   id:
     | '__root__'
     | '/'
@@ -297,8 +330,11 @@ export interface FileRouteTypes {
     | '/admin/products'
     | '/admin/reviews'
     | '/admin/settings'
+    | '/api/products'
+    | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/shipping/rates'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -318,7 +354,10 @@ export interface RootRouteChildren {
   TermsRoute: typeof TermsRoute
   TrackRoute: typeof TrackRoute
   TrackOrderRoute: typeof TrackOrderRoute
+  ApiProductsRoute: typeof ApiProductsRoute
+  ApiReviewsRoute: typeof ApiReviewsRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
+  ApiShippingRatesRoute: typeof ApiShippingRatesRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -477,11 +516,32 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminSettingsRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/api/products': {
+      id: '/api/products'
+      path: '/api/products'
+      fullPath: '/api/products'
+      preLoaderRoute: typeof ApiProductsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/reviews': {
+      id: '/api/reviews'
+      path: '/api/reviews'
+      fullPath: '/api/reviews'
+      preLoaderRoute: typeof ApiReviewsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/products/$slug': {
       id: '/products/$slug'
       path: '/products/$slug'
       fullPath: '/products/$slug'
       preLoaderRoute: typeof ProductsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/shipping/rates': {
+      id: '/api/shipping/rates'
+      path: '/api/shipping/rates'
+      fullPath: '/api/shipping/rates'
+      preLoaderRoute: typeof ApiShippingRatesRouteImport
       parentRoute: typeof rootRouteImport
     }
   }
@@ -526,7 +586,10 @@ const rootRouteChildren: RootRouteChildren = {
   TermsRoute: TermsRoute,
   TrackRoute: TrackRoute,
   TrackOrderRoute: TrackOrderRoute,
+  ApiProductsRoute: ApiProductsRoute,
+  ApiReviewsRoute: ApiReviewsRoute,
   ProductsSlugRoute: ProductsSlugRoute,
+  ApiShippingRatesRoute: ApiShippingRatesRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -6,19 +6,28 @@ function readEnvValue(env: unknown, name: string) {
   return typeof value === "string" ? value.trim() : "";
 }
 
+/** Dot access so Vite inlines the public build variables into the worker. */
+function viteSupabaseUrl() {
+  return String(import.meta.env.VITE_SUPABASE_URL || "").trim();
+}
+
+function viteSupabaseAnonKey() {
+  return String(import.meta.env.VITE_SUPABASE_ANON_KEY || "").trim();
+}
+
 /** Public URL and anon key only. Never read a service-role key here. */
 export function publicSupabaseFromEnv(env: unknown): PublicSupabase | null {
   const url = (
     readEnvValue(env, "VITE_SUPABASE_URL") ||
     readEnvValue(env, "SUPABASE_URL") ||
-    String(import.meta.env["VITE_SUPABASE_URL"] || "")
+    viteSupabaseUrl()
   )
     .trim()
     .replace(/\/$/, "");
   const key =
     readEnvValue(env, "VITE_SUPABASE_ANON_KEY") ||
     readEnvValue(env, "SUPABASE_ANON_KEY") ||
-    String(import.meta.env["VITE_SUPABASE_ANON_KEY"] || "").trim();
+    viteSupabaseAnonKey();
   if (!url || !key) return null;
   return { url, key };
 }
@@ -57,14 +66,114 @@ function joinedProduct(value: unknown) {
   };
 }
 
-/** Answer the storefront catalog on the worker when Express is not deployed. */
+const INR_PER_USD = 83.5;
+const FREE_SHIPPING_USD = 75;
+const WORLDWIDE_SHIPPING_USD = 8;
+const COD_ADVANCE_PAISE = 10000;
+
+function paiseFromUsd(usd: number) {
+  return Math.round(usd * INR_PER_USD * 100);
+}
+
+type CartLine = { productId?: unknown; slug?: unknown; qty?: unknown };
+
+function cartLines(body: unknown): CartLine[] {
+  if (!body || typeof body !== "object") return [];
+  const cart = (body as { cart?: unknown }).cart;
+  return Array.isArray(cart) ? (cart as CartLine[]) : [];
+}
+
+/** Flat worldwide quote. Delhivery coverage is not required to accept the order. */
+export function worldwideShippingQuote(subtotalPaise: number | null) {
+  const threshold = paiseFromUsd(FREE_SHIPPING_USD);
+  const flat = paiseFromUsd(WORLDWIDE_SHIPPING_USD);
+  const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
+  const subtotal = known ? Math.max(0, Math.round(subtotalPaise)) : null;
+  const free = subtotal != null && subtotal >= threshold;
+  const shipping = subtotal == null ? flat : free ? 0 : flat;
+  const orderTotal = subtotal == null ? null : subtotal + shipping;
+  return {
+    ok: true,
+    serviceable: true,
+    delhivery_serviceable: false,
+    prepaid: true,
+    cod: false,
+    courier_name: "Worldwide shipping",
+    etd: null,
+    estimated_delivery_days: null,
+    rate_paise: flat,
+    shipping_charge_paise: shipping,
+    charge_known: true,
+    free_shipping: Boolean(free),
+    free_shipping_threshold_paise: threshold,
+    ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
+    cod_checkout: {
+      offered: false,
+      enabled: false,
+      advance_paise: COD_ADVANCE_PAISE,
+      balance_due_paise: orderTotal == null ? 0 : Math.max(0, orderTotal - COD_ADVANCE_PAISE),
+      order_total_paise: orderTotal ?? 0,
+      terms: "",
+      message: "Cash on Delivery is not offered for this address. You can still pay in full.",
+    },
+  };
+}
+
+async function cartSubtotalPaise(body: unknown, env: unknown) {
+  const config = publicSupabaseFromEnv(env);
+  const lines = cartLines(body);
+  if (!config || lines.length === 0) return null;
+  const products = await restGet(
+    config,
+    "products?select=slug,price_paise&active=eq.true",
+  );
+  const prices = new Map<string, number>();
+  for (const product of products) {
+    const slug = product["slug"];
+    const price = Number(product["price_paise"]);
+    if (typeof slug === "string" && Number.isFinite(price)) prices.set(slug, price);
+  }
+  let total = 0;
+  let matched = false;
+  for (const line of lines) {
+    const slug = typeof line.productId === "string" ? line.productId : line.slug;
+    if (typeof slug !== "string" || !prices.has(slug)) continue;
+    const qty = Math.min(10, Math.max(1, Math.round(Number(line.qty) || 1)));
+    total += (prices.get(slug) ?? 0) * qty;
+    matched = true;
+  }
+  return matched ? total : null;
+}
+
+async function shippingRatesResponse(request: Request, env: unknown) {
+  let body: unknown = {};
+  if (request.method === "POST") {
+    body = await request.json().catch(() => ({}));
+  } else {
+    const url = new URL(request.url);
+    body = { pincode: url.searchParams.get("pincode") || "" };
+  }
+  try {
+    const subtotal = await cartSubtotalPaise(body, env);
+    return json(worldwideShippingQuote(subtotal));
+  } catch (error) {
+    const message = error instanceof Error ? error.message : "Could not price shipping";
+    console.error("[worker-shipping]", message);
+    return json(worldwideShippingQuote(null));
+  }
+}
+
+/** Answer catalog and shipping on the worker when Express is not deployed. */
 export async function publicCatalogResponse(request: Request, env: unknown): Promise<Response | null> {
-  if (request.method !== "GET") return null;
   const pathname = new URL(request.url).pathname;
+  if (pathname === "/api/shipping/rates" && (request.method === "GET" || request.method === "POST")) {
+    return shippingRatesResponse(request, env);
+  }
+  if (request.method !== "GET") return null;
   if (pathname !== "/api/products" && pathname !== "/api/reviews") return null;
 
   const config = publicSupabaseFromEnv(env);
-  if (!config) return null;
+  if (!config) return json({ ok: false, error: "Could not load catalog" }, 502);
 
   try {
     if (pathname === "/api/products") {
