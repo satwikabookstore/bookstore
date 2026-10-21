@@ -47,7 +47,9 @@ After the service is live, open `https://<your-api-host>/health` and confirm `{ 
 
 ## Cloudflare build variables
 
-Vite reads `VITE_*` variables when it builds. Set them in the Cloudflare project as build variables, then rebuild and redeploy the worker. Saving them in the dashboard without a new build leaves the live site unchanged.
+The workers.dev site calls `/api/products` on itself. A 404 there means this worker build has no API host and no public Supabase key, so it cannot load the catalog.
+
+Set `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` on the Cloudflare worker (runtime variables are enough for `/api/products` and `/api/reviews`). Set `VITE_API_URL` as well when the Express API is deployed. Vite also inlines `VITE_*` at build time for the browser fallback, so change them and redeploy. A dashboard save without a new deployment leaves the live site unchanged.
 
 | Build variable | Value |
 |---|---|
