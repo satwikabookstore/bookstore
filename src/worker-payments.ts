@@ -2,23 +2,43 @@ import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog"
 
 const COD_ADVANCE_PAISE = 10000;
 
+const BAKED_KEY_ID = "__BAKED_RAZORPAY_KEY_ID__";
+const BAKED_KEY_SECRET = "__BAKED_RAZORPAY_KEY_SECRET__";
+
 function readEnvValue(env: unknown, name: string) {
-  if (!env || typeof env !== "object" || !(name in env)) return "";
-  const value = (env as Record<string, unknown>)[name];
-  return typeof value === "string" ? value.trim() : "";
+  const sources: unknown[] = [];
+  if (env && typeof env === "object") {
+    const record = env as Record<string, unknown>;
+    sources.push(record);
+    const nested = record["cloudflare"];
+    if (nested && typeof nested === "object") sources.push((nested as { env?: unknown }).env);
+    if (record["env"] && typeof record["env"] === "object") sources.push(record["env"]);
+  }
+  for (const source of sources) {
+    if (!source || typeof source !== "object") continue;
+    const value = (source as Record<string, unknown>)[name];
+    if (typeof value === "string" && value.trim()) return value.trim();
+  }
+  const fromProcess = typeof process !== "undefined" ? process.env?.[name] : undefined;
+  return typeof fromProcess === "string" ? fromProcess.trim() : "";
+}
+
+function baked(value: string) {
+  return value.startsWith("__BAKED_") ? "" : value.trim();
 }
 
 function publicKeyId(env: unknown) {
   return (
     readEnvValue(env, "VITE_RAZORPAY_KEY_ID") ||
     readEnvValue(env, "RAZORPAY_KEY_ID") ||
-    String(import.meta.env.VITE_RAZORPAY_KEY_ID || "").trim()
+    String(import.meta.env.VITE_RAZORPAY_KEY_ID || "").trim() ||
+    baked(BAKED_KEY_ID)
   );
 }
 
-/** Secret stays on the worker. Never read it from a VITE_ variable. */
+/** Secret stays on the server build. Never read it from a VITE_ variable. */
 function keySecret(env: unknown) {
-  return readEnvValue(env, "RAZORPAY_KEY_SECRET");
+  return readEnvValue(env, "RAZORPAY_KEY_SECRET") || baked(BAKED_KEY_SECRET);
 }
 
 function serviceCredentials(env: unknown) {
