@@ -133,7 +133,16 @@ export async function createCheckoutOrder({ customer, address, totals, payment_m
     address: {
       ...(address || {}),
       order_number: orderNumber,
+      ...(payment.coupon_code
+        ? { coupon_code: payment.coupon_code, discount_paise: Math.max(0, Math.round(Number(payment.discount_paise) || 0)) }
+        : {}),
     },
+    ...(payment.coupon_code
+      ? {
+          coupon_code: payment.coupon_code,
+          discount_paise: Math.max(0, Math.round(Number(payment.discount_paise) || 0)),
+        }
+      : {}),
     total_paise: orderTotal,
     currency: "INR",
     payment_status: payment.payment_status || (paymentMode === "cod_advance" ? "advance_pending" : "pending"),

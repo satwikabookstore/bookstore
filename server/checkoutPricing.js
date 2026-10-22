@@ -1,4 +1,5 @@
 import { codSplit, describeCodOffer } from "./codPricing.js";
+import { evaluateCoupon } from "./coupons.js";
 import { computeCartFromDb } from "./productStore.js";
 import { getSettings } from "./settingsStore.js";
 import { quoteShipping, worldwideQuote } from "./shippingService.js";
@@ -148,8 +149,18 @@ export async function prepareIndiaCheckout(body, requestedMode) {
     ? assertIndianContact(body?.customer || {}, body?.address || {}, { requireState: mode === "cod_advance" })
     : assertWorldwideContact(body?.customer || {}, body?.address || {});
   const priced = await pricedCart({ ...body, address: contact.address, pincode: contact.address.postal });
+  const requestedCode = String(body?.coupon_code || "").trim();
+  let discountPaise = 0;
+  let couponCode = "";
+  if (requestedCode) {
+    const coupon = await evaluateCoupon(requestedCode, priced.totals.amountInrPaise);
+    if (!coupon.ok) throw Object.assign(new Error(coupon.error), { status: coupon.status || 400 });
+    discountPaise = coupon.discount_paise;
+    couponCode = coupon.code;
+  }
+  const orderTotalPaise = Math.max(0, priced.orderTotalPaise - discountPaise);
   const split = codSplit({
-    orderTotalPaise: priced.orderTotalPaise,
+    orderTotalPaise,
     advancePaise: priced.settings.cod_advance_paise,
     enabled: priced.settings.cod_enabled,
     maxOrderPaise: priced.settings.cod_max_order_paise,
@@ -165,5 +176,5 @@ export async function prepareIndiaCheckout(body, requestedMode) {
   if (split.payment_mode === "prepaid" && !priced.quote.prepaid) {
     throw Object.assign(new Error("Delhivery does not deliver prepaid shipments to this pincode."), { status: 400 });
   }
-  return { ...priced, contact, split };
+  return { ...priced, orderTotalPaise, discountPaise, couponCode, contact, split };
 }

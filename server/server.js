@@ -32,6 +32,7 @@ import {
   verifyWebhookToken,
 } from "./delhivery.js";
 import { quoteShipping, refreshTracking, syncOpenShipments } from "./shippingService.js";
+import { evaluateCoupon } from "./coupons.js";
 
 const rateHits = new Map();
 function rateLimit(ip, limit = 20, windowMs = 60_000) {
@@ -441,6 +442,17 @@ function razorpayCheckoutPayload(order, rzOrder) {
   };
 }
 
+app.post("/api/coupons/validate", async (req, res) => {
+  try {
+    const result = await evaluateCoupon(req.body?.code, req.body?.cartSubtotal);
+    if (!result.ok) return res.status(result.status).json({ ok: false, error: result.error });
+    return res.json(result);
+  } catch (err) {
+    console.error("[coupons/validate]", err instanceof Error ? err.message : err);
+    return res.status(500).json({ ok: false, error: "Could not check that coupon" });
+  }
+});
+
 // --- Razorpay (checkout creates DB order from server prices) ---
 app.post("/api/razorpay/order", async (req, res) => {
   const ip = req.ip || req.socket?.remoteAddress || "unknown";
@@ -459,7 +471,7 @@ app.post("/api/razorpay/order", async (req, res) => {
     }
 
     const prepared = await prepareIndiaCheckout(body, requested);
-    const { split, totals, contact, shippingChargePaise, orderTotalPaise } = prepared;
+    const { split, totals, contact, shippingChargePaise, orderTotalPaise, discountPaise = 0, couponCode = "" } = prepared;
     const storeOrder = await createCheckoutOrder({
       customer: contact,
       address: contact.address,
@@ -473,6 +485,8 @@ app.post("/api/razorpay/order", async (req, res) => {
         cod_amount_paise: split.cod_amount_paise,
         order_total_paise: orderTotalPaise,
         shipping_charge_paise: shippingChargePaise,
+        discount_paise: discountPaise,
+        coupon_code: couponCode || null,
         idempotency_key: idem || null,
       },
     });
@@ -486,6 +500,9 @@ app.post("/api/razorpay/order", async (req, res) => {
         store_order_id: storeOrder.id,
         order_number: publicOrderNumber(storeOrder),
         payment_mode: split.payment_mode,
+        total_paise: String(orderTotalPaise),
+        discount_paise: String(discountPaise || 0),
+        coupon_code: couponCode || "",
         items: totals.items.map((i) => `${i.slug}x${i.qty}`).join(","),
       },
     });

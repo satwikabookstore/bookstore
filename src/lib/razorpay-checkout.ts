@@ -78,6 +78,7 @@ export async function createRazorpayOrder(
     paymentMode?: "prepaid" | "cod_advance";
     idempotencyKey?: string;
     codTermsAccepted?: boolean;
+    couponCode?: string;
   },
 ) {
   const res = await fetch(apiUrl("/api/razorpay/order"), {
@@ -96,6 +97,7 @@ export async function createRazorpayOrder(
       address: customer.address,
       payment_mode: opts?.paymentMode || "prepaid",
       cod_terms_accepted: opts?.codTermsAccepted === true,
+      ...(opts?.couponCode ? { coupon_code: opts.couponCode } : {}),
     }),
   });
   const data = await res.json().catch(() => ({}));
@@ -152,6 +154,7 @@ export async function openRazorpayCheckout(opts: {
   paymentMode?: "prepaid" | "cod_advance";
   idempotencyKey?: string;
   codTermsAccepted?: boolean;
+  couponCode?: string;
 }): Promise<RazorpayPayResult> {
   const key = await loadRazorpayKey();
   if (!key) throw new Error("Razorpay key is not set on the live site");
@@ -161,6 +164,7 @@ export async function openRazorpayCheckout(opts: {
     paymentMode: opts.paymentMode,
     idempotencyKey: opts.idempotencyKey,
     codTermsAccepted: opts.codTermsAccepted,
+    couponCode: opts.couponCode,
   });
 
   return new Promise((resolve) => {

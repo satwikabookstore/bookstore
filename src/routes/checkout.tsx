@@ -127,6 +127,10 @@ function Checkout() {
   const [method, setMethod] = useState<MethodId>("razorpay");
   const [codTermsAccepted, setCodTermsAccepted] = useState(false);
   const [razorpayReady, setRazorpayReady] = useState(hasRazorpayKey);
+  const [couponInput, setCouponInput] = useState("");
+  const [couponBusy, setCouponBusy] = useState(false);
+  const [couponError, setCouponError] = useState<string | null>(null);
+  const [coupon, setCoupon] = useState<{ code: string; discount_paise: number } | null>(null);
 
   useEffect(() => {
     void loadRazorpayKey().then((key) => setRazorpayReady(Boolean(key)));
@@ -143,6 +147,16 @@ function Checkout() {
       ? shippingPaise / 100 / FALLBACK_RATES.INR
       : shippingUsdFallback;
   const totalUsd = subtotalUsd + shippingUsd;
+  const discountPaise = coupon?.discount_paise ?? 0;
+  const payablePaise = quote?.order_total_paise != null
+    ? Math.max(0, quote.order_total_paise - discountPaise)
+    : Math.max(0, Math.round(totalUsd * FALLBACK_RATES.INR * 100) - discountPaise);
+  const cartKey = lines.map((line) => `${line.slug}:${line.qty}`).join("|");
+
+  useEffect(() => {
+    setCoupon(null);
+    setCouponError(null);
+  }, [cartKey, quote?.subtotal_paise]);
 
   useEffect(() => {
     let alive = true;
@@ -350,6 +364,7 @@ function Checkout() {
         paymentMode,
         idempotencyKey: crypto.randomUUID(),
         codTermsAccepted: paymentMode === "cod_advance" && codTermsAccepted,
+        couponCode: coupon?.code,
       });
 
       if (result.status === "cancelled") {
@@ -493,6 +508,7 @@ function Checkout() {
               quote={quote}
               quoteError={quoteError}
               paying={paying}
+              payablePaise={payablePaise}
               codTermsAccepted={codTermsAccepted}
               setCodTermsAccepted={setCodTermsAccepted}
               razorpayReady={razorpayReady}
@@ -535,6 +551,57 @@ function Checkout() {
 
       <aside className="h-fit space-y-4 bg-secondary p-6">
         <h2 className="text-2xl">Order summary</h2>
+        <form
+          className="space-y-2"
+          onSubmit={(event) => {
+            event.preventDefault();
+            const code = couponInput.trim();
+            if (!code) {
+              setCoupon(null);
+              setCouponError("Enter a coupon code");
+              return;
+            }
+            const cartSubtotal = quote?.subtotal_paise ?? Math.round(subtotalUsd * FALLBACK_RATES.INR * 100);
+            setCouponBusy(true);
+            setCouponError(null);
+            void fetch(apiUrl("/api/coupons/validate"), {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ code, cartSubtotal }),
+            })
+              .then(async (res) => {
+                const data = await res.json().catch(() => ({}));
+                if (!res.ok || typeof data.discount_paise !== "number") {
+                  setCoupon(null);
+                  setCouponError(typeof data.error === "string" ? data.error : "Invalid coupon code");
+                  return;
+                }
+                setCoupon({ code: String(data.code || code).toUpperCase(), discount_paise: data.discount_paise });
+                setCouponError(null);
+              })
+              .catch(() => {
+                setCoupon(null);
+                setCouponError("Could not check that coupon");
+              })
+              .finally(() => setCouponBusy(false));
+          }}
+        >
+          <div className="flex gap-2">
+            <input
+              value={couponInput}
+              onChange={(event) => setCouponInput(event.target.value.toUpperCase())}
+              placeholder="Coupon code"
+              maxLength={40}
+              autoComplete="off"
+              className="h-11 min-w-0 flex-1 border bg-card px-3 text-sm uppercase"
+            />
+            <Button type="submit" variant="ink" disabled={couponBusy}>
+              {couponBusy ? "Checking…" : "Apply"}
+            </Button>
+          </div>
+          {coupon && <p className="text-sm text-success">{coupon.code} applied</p>}
+          {couponError && <p className="text-sm text-destructive">{couponError}</p>}
+        </form>
         {lines.map((l) => {
           const p = getProduct(l.slug);
           if (!p) return null;
@@ -566,12 +633,22 @@ function Checkout() {
             <span>Shipping</span>
             <span>{shippingLabel}</span>
           </div>
+          {coupon && (
+            <div className="flex justify-between text-success">
+              <span>Discount ({coupon.code})</span>
+              <span>
+                −{currency === "INR" ? formatInrPaise(coupon.discount_paise) : format(paiseToUsd(coupon.discount_paise))}
+              </span>
+            </div>
+          )}
           <div className="flex justify-between pt-2 font-serif text-xl">
             <span>Total</span>
             <span>
               {showIndiaCheckout && quote?.order_total_paise != null && currency === "INR"
-                ? formatInrPaise(quote.order_total_paise)
-                : format(totalUsd)}
+                ? formatInrPaise(payablePaise)
+                : coupon
+                  ? format(paiseToUsd(payablePaise))
+                  : format(totalUsd)}
             </span>
           </div>
         </div>
@@ -586,6 +663,7 @@ function IndiaPayment({
   quote,
   quoteError,
   paying,
+  payablePaise,
   codTermsAccepted,
   setCodTermsAccepted,
   razorpayReady,
@@ -596,6 +674,7 @@ function IndiaPayment({
   quote: ShippingQuote | null;
   quoteError: string | null;
   paying: boolean;
+  payablePaise: number;
   codTermsAccepted: boolean;
   setCodTermsAccepted: (value: boolean) => void;
   razorpayReady: boolean;
@@ -604,10 +683,11 @@ function IndiaPayment({
   const { format, currency } = useCurrency();
   const showMoney = (paise: number) => (currency === "INR" ? formatInrPaise(paise) : format(paiseToUsd(paise)));
   const offer = quote?.cod_checkout;
-  const codOffered = Boolean(offer?.offered);
+  const codOffered = Boolean(offer?.offered) && payablePaise > (offer?.advance_paise ?? 10000);
   const prepaidReady = Boolean(quote) && quote?.prepaid !== false && !quoteError;
-  const fullLabel = quote?.order_total_paise != null ? showMoney(quote.order_total_paise) : "the total";
-  const advanceLabel = offer?.offered ? showMoney(offer.advance_paise) : showMoney(10000);
+  const fullLabel = showMoney(payablePaise);
+  const advanceLabel = offer ? showMoney(offer.advance_paise) : showMoney(10000);
+  const balancePaise = Math.max(0, payablePaise - (offer?.advance_paise ?? 10000));
 
   return (
     <div className="space-y-3">
@@ -651,7 +731,7 @@ function IndiaPayment({
           <span className="text-sm font-medium">Cash on Delivery (pay {advanceLabel} now, rest on delivery)</span>
           <span className="mt-1 block text-xs text-muted-foreground">
             {codOffered
-              ? `Pay ${advanceLabel} now. The courier collects ${showMoney(offer?.balance_due_paise || 0)}.`
+              ? `Pay ${advanceLabel} now. The courier collects ${showMoney(balancePaise)}.`
               : offer?.message || quoteError || "Enter a 6-digit PIN to see if Cash on Delivery is available."}
           </span>
         </span>
@@ -661,7 +741,7 @@ function IndiaPayment({
         <div className="space-y-3 border bg-card p-4 text-sm">
           <div className="flex justify-between">
             <span>Order total</span>
-            <span>{showMoney(offer.order_total_paise)}</span>
+            <span>{showMoney(payablePaise)}</span>
           </div>
           <div className="flex justify-between">
             <span>Pay now</span>
@@ -669,7 +749,7 @@ function IndiaPayment({
           </div>
           <div className="flex justify-between font-medium">
             <span>Pay on delivery</span>
-            <span>{showMoney(offer.balance_due_paise)}</span>
+            <span>{showMoney(balancePaise)}</span>
           </div>
           <label className="flex items-start gap-2 text-xs normal-case tracking-normal">
             <input

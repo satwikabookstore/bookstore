@@ -39,6 +39,7 @@ import { Route as ApiAdminOrdersRouteImport } from './routes/api/admin/orders'
 import { Route as ApiAdminProductsRouteImport } from './routes/api/admin/products'
 import { Route as ApiAdminReviewsRouteImport } from './routes/api/admin/reviews'
 import { Route as ApiAdminStatsRouteImport } from './routes/api/admin/stats'
+import { Route as ApiCouponsValidateRouteImport } from './routes/api/coupons/validate'
 import { Route as ApiRazorpayKeyRouteImport } from './routes/api/razorpay/key'
 import { Route as ApiRazorpayOrderRouteImport } from './routes/api/razorpay/order'
 import { Route as ApiRazorpayVerifyRouteImport } from './routes/api/razorpay/verify'
@@ -194,6 +195,11 @@ const ApiAdminStatsRoute = ApiAdminStatsRouteImport.update({
   path: '/api/admin/stats',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiCouponsValidateRoute = ApiCouponsValidateRouteImport.update({
+  id: '/api/coupons/validate',
+  path: '/api/coupons/validate',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ApiRazorpayKeyRoute = ApiRazorpayKeyRouteImport.update({
   id: '/api/razorpay/key',
   path: '/api/razorpay/key',
@@ -246,6 +252,7 @@ export interface FileRoutesByFullPath {
   '/api/admin/products': typeof ApiAdminProductsRoute
   '/api/admin/reviews': typeof ApiAdminReviewsRoute
   '/api/admin/stats': typeof ApiAdminStatsRoute
+  '/api/coupons/validate': typeof ApiCouponsValidateRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -281,6 +288,7 @@ export interface FileRoutesByTo {
   '/api/admin/products': typeof ApiAdminProductsRoute
   '/api/admin/reviews': typeof ApiAdminReviewsRoute
   '/api/admin/stats': typeof ApiAdminStatsRoute
+  '/api/coupons/validate': typeof ApiCouponsValidateRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -318,6 +326,7 @@ export interface FileRoutesById {
   '/api/admin/products': typeof ApiAdminProductsRoute
   '/api/admin/reviews': typeof ApiAdminReviewsRoute
   '/api/admin/stats': typeof ApiAdminStatsRoute
+  '/api/coupons/validate': typeof ApiCouponsValidateRoute
   '/api/razorpay/key': typeof ApiRazorpayKeyRoute
   '/api/razorpay/order': typeof ApiRazorpayOrderRoute
   '/api/razorpay/verify': typeof ApiRazorpayVerifyRoute
@@ -356,6 +365,7 @@ export interface FileRouteTypes {
     | '/api/admin/products'
     | '/api/admin/reviews'
     | '/api/admin/stats'
+    | '/api/coupons/validate'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -391,6 +401,7 @@ export interface FileRouteTypes {
     | '/api/admin/products'
     | '/api/admin/reviews'
     | '/api/admin/stats'
+    | '/api/coupons/validate'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -427,6 +438,7 @@ export interface FileRouteTypes {
     | '/api/admin/products'
     | '/api/admin/reviews'
     | '/api/admin/stats'
+    | '/api/coupons/validate'
     | '/api/razorpay/key'
     | '/api/razorpay/order'
     | '/api/razorpay/verify'
@@ -458,6 +470,7 @@ export interface RootRouteChildren {
   ApiAdminProductsRoute: typeof ApiAdminProductsRoute
   ApiAdminReviewsRoute: typeof ApiAdminReviewsRoute
   ApiAdminStatsRoute: typeof ApiAdminStatsRoute
+  ApiCouponsValidateRoute: typeof ApiCouponsValidateRoute
   ApiRazorpayKeyRoute: typeof ApiRazorpayKeyRoute
   ApiRazorpayOrderRoute: typeof ApiRazorpayOrderRoute
   ApiRazorpayVerifyRoute: typeof ApiRazorpayVerifyRoute
@@ -676,6 +689,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAdminStatsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/coupons/validate': {
+      id: '/api/coupons/validate'
+      path: '/api/coupons/validate'
+      fullPath: '/api/coupons/validate'
+      preLoaderRoute: typeof ApiCouponsValidateRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/api/razorpay/key': {
       id: '/api/razorpay/key'
       path: '/api/razorpay/key'
@@ -754,6 +774,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiAdminProductsRoute: ApiAdminProductsRoute,
   ApiAdminReviewsRoute: ApiAdminReviewsRoute,
   ApiAdminStatsRoute: ApiAdminStatsRoute,
+  ApiCouponsValidateRoute: ApiCouponsValidateRoute,
   ApiRazorpayKeyRoute: ApiRazorpayKeyRoute,
   ApiRazorpayOrderRoute: ApiRazorpayOrderRoute,
   ApiRazorpayVerifyRoute: ApiRazorpayVerifyRoute,

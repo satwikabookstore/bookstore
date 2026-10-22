@@ -1,3 +1,4 @@
+import { evaluateCoupon } from "./lib/coupons";
 import { publicSupabaseFromEnv, quoteShippingRates } from "./worker-catalog";
 import { readBinding, runtimeEnv } from "./worker-env";
 
@@ -244,14 +245,24 @@ async function createOrder(request: Request, env: unknown) {
     return json({ ok: false, error: "State is required for Cash on Delivery" }, 400);
   }
   const priced = await priceCart(body, env);
+  const couponCode = String(record["coupon_code"] || "").trim();
+  let discountPaise = 0;
+  let appliedCode = "";
+  if (couponCode) {
+    const coupon = await evaluateCoupon(env, couponCode, priced.subtotal);
+    if (!coupon.ok) return json({ ok: false, error: coupon.error }, coupon.status);
+    discountPaise = coupon.discount_paise;
+    appliedCode = coupon.code;
+  }
+  const orderTotal = Math.max(0, priced.subtotal + priced.shipping - discountPaise);
   const advance = COD_ADVANCE_PAISE;
-  const cod = mode === "cod_advance" && priced.orderTotal > advance;
-  const charge = cod ? advance : priced.orderTotal;
+  const cod = mode === "cod_advance" && orderTotal > advance;
+  const charge = cod ? advance : orderTotal;
   const amount = Math.round(Number(charge));
   if (!Number.isInteger(amount) || amount <= 0) {
     throw Object.assign(new Error("Razorpay amount must be a positive integer number of paise"), { status: 400 });
   }
-  const balance = cod ? priced.orderTotal - advance : 0;
+  const balance = cod ? orderTotal - advance : 0;
   const number = orderNumber();
   let storeOrderId: string | null = null;
   try {
@@ -264,6 +275,7 @@ async function createOrder(request: Request, env: unknown) {
       address: {
         ...customer.address,
         order_number: number,
+        ...(appliedCode ? { coupon_code: appliedCode, discount_paise: discountPaise } : {}),
         ...(cod
           ? {
               cod: {
@@ -275,11 +287,12 @@ async function createOrder(request: Request, env: unknown) {
             }
           : {}),
       },
-      total_paise: priced.orderTotal,
+      total_paise: orderTotal,
       currency: "INR",
       payment_status: "pending",
       order_status: "new",
       payment_method: cod ? "cod_advance" : "razorpay",
+      ...(appliedCode ? { coupon_code: appliedCode, discount_paise: discountPaise } : {}),
     },
     priced.items,
     );
@@ -298,7 +311,9 @@ async function createOrder(request: Request, env: unknown) {
         payment_mode: cod ? "cod_advance" : "prepaid",
         advance_paise: String(cod ? advance : 0),
         balance_due_paise: String(balance),
-        total_paise: String(priced.orderTotal),
+        total_paise: String(orderTotal),
+        discount_paise: String(discountPaise),
+        coupon_code: appliedCode,
         store_order_id: storeOrderId || "",
       },
     }),
@@ -314,7 +329,9 @@ async function createOrder(request: Request, env: unknown) {
     payment_mode: cod ? "cod_advance" : "prepaid",
     advance_paise: cod ? advance : 0,
     balance_due_paise: balance,
-    total_paise: priced.orderTotal,
+    total_paise: orderTotal,
+    discount_paise: discountPaise,
+    coupon_code: appliedCode || null,
     shipping_charge_paise: priced.shipping,
   });
 }
