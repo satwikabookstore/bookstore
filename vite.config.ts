@@ -5,21 +5,6 @@ import viteReact from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
 
-/** Local Vite rewrites this import. The production build keeps `cloudflare:workers`. */
-function cloudflareWorkersDevStub(): Plugin {
-  return {
-    name: "cloudflare-workers-dev-stub",
-    apply: "serve",
-    enforce: "pre",
-    transform(code, id) {
-      const file = id.replace(/\\/g, "/");
-      if (!file.includes("/src/worker-env.ts")) return null;
-      if (!code.includes('from "cloudflare:workers"')) return null;
-      return code.replaceAll('from "cloudflare:workers"', 'from "./cloudflare-workers-dev"');
-    },
-  };
-}
-
 function cloudflareBuildPlugin(): Plugin[] {
   const plugin = cloudflare({ viteEnvironment: { name: "ssr" } });
   const list = Array.isArray(plugin) ? plugin : [plugin];
@@ -59,7 +44,6 @@ export default defineConfig(({ mode }) => {
     "import.meta.env.VITE_RAZORPAY_KEY_ID": JSON.stringify(razorpayKeyId),
   },
   plugins: [
-    cloudflareWorkersDevStub(),
     razorpayBuildPlugin(razorpayKeyId),
     ...cloudflareBuildPlugin(),
     tanstackStart({

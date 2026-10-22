@@ -5,7 +5,6 @@ import { renderErrorPage } from "./lib/error-page";
 import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
 import { runWithRequestEnv } from "./worker-env";
-import { publicPaymentResponse } from "./worker-payments";
 
 type ServerEntry = {
   fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
@@ -48,40 +47,28 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-function workerEnv(second: unknown): unknown {
-  if (!second || typeof second !== "object") return second;
-  const record = second as Record<string, unknown>;
-  if (typeof record["RAZORPAY_KEY_ID"] === "string" || typeof record["RAZORPAY_KEY_SECRET"] === "string") {
-    return second;
+function keyNames(value: unknown): string[] {
+  if (!value || typeof value !== "object") return [];
+  try {
+    return Object.keys(value as object);
+  } catch {
+    return [];
   }
-  if (record["env"] && typeof record["env"] === "object") return record["env"];
-  const cloudflare = record["cloudflare"];
-  if (cloudflare && typeof cloudflare === "object") {
-    const nested = cloudflare as Record<string, unknown>;
-    if (nested["env"] && typeof nested["env"] === "object") return nested["env"];
-    return cloudflare;
-  }
-  const context = record["context"];
-  if (context && typeof context === "object") {
-    const ctx = context as Record<string, unknown>;
-    if (ctx["env"] && typeof ctx["env"] === "object") return ctx["env"];
-  }
-  return second;
 }
 
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    const bound = workerEnv(env) ?? workerEnv(ctx);
-    return runWithRequestEnv(bound, async () => {
+    console.log("fetch env keys:", keyNames(env));
+    return runWithRequestEnv(env, async () => {
       try {
-        const admin = await publicAdminResponse(request, bound);
+        const admin = await publicAdminResponse(request, env);
         if (admin) return admin;
-        const payment = await publicPaymentResponse(request, bound);
-        if (payment) return payment;
-        const catalog = await publicCatalogResponse(request, bound);
+        const catalog = await publicCatalogResponse(request, env);
         if (catalog) return catalog;
         const handler = await getServerEntry();
-        const response = await handler.fetch(request, { context: { env: bound } });
+        const response = await handler.fetch(request, {
+          context: { env, cloudflare: { env } },
+        });
         return await normalizeCatastrophicSsrResponse(response);
       } catch (error) {
         console.error(error);
