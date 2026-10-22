@@ -1,5 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { PageHeader, Prose } from "@/components/site/bits";
+import { business, businessAddress } from "@/lib/business";
 import { staticHead } from "@/lib/static-head";
 
 export const Route = createFileRoute("/terms")({
@@ -8,11 +9,12 @@ export const Route = createFileRoute("/terms")({
     <>
       <PageHeader eyebrow="Legal" title="Terms of service" />
       <Prose>
-        <p className="text-sm text-muted-foreground">Last updated: [date] — placeholder content, have it reviewed by a legal professional.</p>
-        <h2>Orders</h2><p>By placing an order you confirm the information provided is accurate. We reserve the right to cancel orders in cases of suspected fraud or pricing errors.</p>
-        <h2>Pricing</h2><p>Prices are set in USD and shown in your local currency for convenience using current exchange rates. Your card issuer may apply its own rate.</p>
+        <p className="text-sm text-muted-foreground">Last updated: 22 October 2026.</p>
+        <h2>What we sell</h2><p>Snacelace sells jewelry, including serpent necklaces. By placing an order you confirm the information you provide is accurate.</p>
+        <h2>Orders</h2><p>We may cancel an order in cases of suspected fraud, a pricing error, or if the piece is no longer available. If we cancel, any amount already paid is refunded.</p>
+        <h2>Pricing</h2><p>Prices can be displayed in the currency you select. Orders paid in India are charged in Indian rupees through Razorpay. Your card issuer may apply its own conversion rate when you pay in another currency.</p>
         <h2>Warranty</h2><p>Every piece is covered against manufacturing defects for 12 months from delivery.</p>
-        <h2>Contact</h2><p>Snacelace Jewelry Ltd., No. 814, 16th Main Rd, Near MICO Layout, Lakshmi Layout, 2nd Stage, BTM Layout, near police station, Bengaluru, Karnataka 560076. Use the Contact page on this site.</p>
+        <h2>Contact</h2><p>{businessAddress}. Email <a href={`mailto:${business.email}`}>{business.email}</a>. Phone <a href={`tel:${business.phoneTel}`}>{business.phoneDisplay}</a>.</p>
       </Prose>
     </>
   ),

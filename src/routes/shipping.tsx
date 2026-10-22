@@ -8,7 +8,7 @@ export const Route = createFileRoute("/shipping")({
     <>
       <PageHeader eyebrow="Policies" title="Shipping policy" />
       <Prose>
-        <p className="text-sm text-muted-foreground">Last updated: [date] — placeholder content, please review.</p>
+        <p className="text-sm text-muted-foreground">Last updated: 22 October 2026.</p>
         <h2>Processing</h2><p>Orders are processed within 1–2 business days. You'll receive an email with tracking once your order ships.</p>
         <h2>Delivery times</h2><ul><li>Domestic: 3–7 business days</li><li>International: 7–14 business days</li></ul>
         <h2>Rates</h2><p>Free tracked shipping on orders over $75 (or the India threshold shown at checkout). Orders below this ship for the Delhivery charge shown at checkout.</p>

@@ -1,4 +1,4 @@
-import { createFileRoute } from "@tanstack/react-router";
+import { Link, createFileRoute } from "@tanstack/react-router";
 import { PageHeader, Prose } from "@/components/site/bits";
 import { staticHead } from "@/lib/static-head";
 
@@ -8,7 +8,7 @@ export const Route = createFileRoute("/returns")({
     <>
       <PageHeader eyebrow="Policies" title="Returns & refunds" />
       <Prose>
-        <p className="text-sm text-muted-foreground">Last updated: [date] — placeholder content, please review.</p>
+        <p className="text-sm text-muted-foreground">Last updated: 22 October 2026. See also the <Link to="/refund" className="underline">Refund & Cancellation Policy</Link>.</p>
         <h2>30-day money-back guarantee</h2><p>If you're not completely happy, return your item within 30 days of delivery for a full refund to your original payment method.</p>
         <h2>Conditions</h2><ul><li>Items must be unworn and in original packaging.</li><li>Engraved or personalised items are final sale.</li></ul>
         <h2>How to return</h2><p>Send a message on the Contact page with your order number. We'll send return instructions within one business day.</p>
