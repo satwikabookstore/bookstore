@@ -72,8 +72,9 @@ function AdminReviews() {
   const load = async () => {
     setLoading(true);
     try {
-      const [rev, prods] = await Promise.all([fetchAdminReviews(), fetchAdminProducts()]);
-      setRows(rev.reviews || []);
+      const [e, prods] = await Promise.all([fetchAdminReviews(), fetchAdminProducts()]);
+      console.log("Fetched reviews:", e.reviews);
+      setRows(e.reviews || []);
       setProducts(
         (prods.products || []).map((p: { id: string; name: string; slug: string }) => ({
           id: p.id,
@@ -315,7 +316,7 @@ function AdminReviews() {
           Published (visible on homepage)
         </label>
         <div className="flex gap-2 md:col-span-2">
-          <Button type="submit" variant="ink" disabled={saving || !form.image_url}>
+          <Button type="submit" variant="ink" disabled={saving}>
             {saving ? "Saving…" : editingId ? "Update" : "Add review"}
           </Button>
           {editingId && (

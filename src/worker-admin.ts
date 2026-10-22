@@ -225,7 +225,6 @@ function reviewRow(input: Record<string, unknown>) {
   const published = Boolean(input.published);
   if (!customerName) return { error: "customer_name is required" };
   if (!body) return { error: "body is required" };
-  if (!imageUrl) return { error: "image_url is required" };
   if (rating < 1 || rating > 5) return { error: "rating must be 1–5" };
   if (!["website", "whatsapp", "instagram"].includes(source)) return { error: "invalid source" };
   if (published && !permission) return { error: "Customer permission is required before publishing" };
@@ -409,10 +408,17 @@ function ordersCsv(orders: OrderRow[]) {
   return [header.join(","), ...lines].join("\n");
 }
 
+/** Rejects a request that is not a signed-in admin. Returns null when access is allowed. */
+export async function gateAdmin(request: Request): Promise<Response | null> {
+  const auth = await requireAdmin(request, runtimeEnv());
+  return auth instanceof Response ? auth : null;
+}
+
 /** Admin JSON for the live worker. Uses the signed-in admin token and Supabase row security. */
 export async function publicAdminResponse(request: Request, env: unknown): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/admin/")) return null;
+  if (url.pathname === "/api/admin/reviews" && request.method === "GET") return null;
 
   const auth = await requireAdmin(request, runtimeEnv());
   if (auth instanceof Response) return auth;
@@ -652,15 +658,6 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     }
     const coupon = Array.isArray(result.data) ? result.data[0] : result.data;
     return json({ ok: true, coupon }, 201);
-  }
-
-  if (path === "/api/admin/reviews" && method === "GET") {
-    const result = await rest(config, token, "reviews?select=*,products(id,slug,name)&order=created_at.desc");
-    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load reviews") }, 502);
-    const reviews = (Array.isArray(result.data) ? result.data : []).map((row) =>
-      shapeReview(row as Record<string, unknown>),
-    );
-    return json({ ok: true, reviews });
   }
 
   if (path === "/api/admin/reviews" && method === "POST") {

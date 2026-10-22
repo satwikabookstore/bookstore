@@ -107,7 +107,6 @@ function validateReview(input, { requirePermissionForPublish = true } = {}) {
 
   if (!customer_name) throw Object.assign(new Error("customer_name is required"), { status: 400 });
   if (!body) throw Object.assign(new Error("body is required"), { status: 400 });
-  if (!image_url) throw Object.assign(new Error("image_url is required"), { status: 400 });
   if (rating < 1 || rating > 5) throw Object.assign(new Error("rating must be 1–5"), { status: 400 });
   if (!["website", "whatsapp", "instagram"].includes(source)) {
     throw Object.assign(new Error("invalid source"), { status: 400 });
