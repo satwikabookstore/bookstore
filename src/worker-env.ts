@@ -1,13 +1,6 @@
-const KNOWN_BINDINGS = [
-  "RAZORPAY_KEY_ID",
-  "RAZORPAY_KEY_SECRET",
-  "VITE_RAZORPAY_KEY_ID",
-  "VITE_SUPABASE_URL",
-  "VITE_SUPABASE_ANON_KEY",
-  "SUPABASE_URL",
-  "SUPABASE_ANON_KEY",
-  "SUPABASE_SERVICE_ROLE_KEY",
-];
+import { AsyncLocalStorage } from "node:async_hooks";
+
+const requestEnv = new AsyncLocalStorage<unknown>();
 
 function recordsFrom(value: unknown): Record<string, unknown>[] {
   if (!value || typeof value !== "object") return [];
@@ -36,56 +29,41 @@ function readString(source: Record<string, unknown>, name: string): string {
   }
 }
 
-function runningOnWorkers(): boolean {
-  try {
-    return typeof navigator !== "undefined" && String(navigator.userAgent).includes("Cloudflare-Workers");
-  } catch {
-    return false;
-  }
+/** Keep the Worker `env` argument available for the rest of this request. */
+export function runWithRequestEnv<T>(env: unknown, fn: () => T): T {
+  return requestEnv.run(env, fn);
 }
 
-async function loadWorkersEnv(): Promise<unknown> {
-  if (!runningOnWorkers()) return null;
-  try {
-    const mod = await import("./cloudflare-bindings");
-    return mod.workersBindings();
-  } catch {
-    return null;
+function withRazorpayKeys(value: unknown): Record<string, unknown> | null {
+  for (const source of recordsFrom(value)) {
+    if (readString(source, "RAZORPAY_KEY_ID") || readString(source, "RAZORPAY_KEY_SECRET")) return source;
   }
+  return null;
 }
 
-/** Read one binding from the handler context or an already merged env object. */
+/**
+ * Synchronous env for this request. Route context wins, then the `env`
+ * argument Cloudflare passed to the worker `fetch`.
+ */
+export function runtimeEnv(fallback?: unknown): Record<string, unknown> {
+  return (
+    withRazorpayKeys(fallback) ??
+    withRazorpayKeys(requestEnv.getStore()) ??
+    recordsFrom(fallback)[0] ??
+    recordsFrom(requestEnv.getStore())[0] ??
+    {}
+  );
+}
+
+/** Read one binding from the handler context or the worker `env` argument. */
 export function readBinding(fallback: unknown, name: string): string {
   for (const source of recordsFrom(fallback)) {
     const value = readString(source, name);
     if (value) return value;
   }
-  return "";
-}
-
-function copyBindings(source: unknown, into: Record<string, string>) {
-  for (const record of recordsFrom(source)) {
-    let names: string[] = [];
-    try {
-      names = Object.keys(record);
-    } catch {
-      names = [];
-    }
-    for (const name of new Set([...names, ...KNOWN_BINDINGS])) {
-      const value = readString(record, name);
-      if (value) into[name] = value;
-    }
+  for (const source of recordsFrom(requestEnv.getStore())) {
+    const value = readString(source, name);
+    if (value) return value;
   }
-}
-
-/**
- * Bindings for one request. The Workers `env` import wins over context,
- * because dashboard variables are not on `process.env`.
- */
-export async function runtimeEnv(fallback: unknown): Promise<Record<string, string>> {
-  const merged: Record<string, string> = {};
-  copyBindings(fallback, merged);
-  const workers = await loadWorkersEnv();
-  if (workers) copyBindings(workers, merged);
-  return merged;
+  return "";
 }

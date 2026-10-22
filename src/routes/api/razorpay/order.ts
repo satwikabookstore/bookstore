@@ -6,10 +6,9 @@ export const Route = createFileRoute("/api/razorpay/order")({
   server: {
     handlers: {
       POST: async ({ request, context }) => {
+        const contextRecord = context && typeof context === "object" ? (context as Record<string, unknown>) : {};
+        const env = runtimeEnv(contextRecord["env"] ?? contextRecord["cloudflare"] ?? context);
         try {
-          const contextRecord = context && typeof context === "object" ? (context as Record<string, unknown>) : {};
-          const env = await runtimeEnv(contextRecord["env"] ?? contextRecord["cloudflare"] ?? context);
-          console.log("Env keys:", Object.keys(env || {}));
           const response = await publicPaymentResponse(request, env);
           if (response) return response;
           return Response.json({ ok: false, error: "Could not create Razorpay order" }, { status: 500 });

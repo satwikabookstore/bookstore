@@ -361,7 +361,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/admin/")) return null;
 
-  const auth = await requireAdmin(request, await runtimeEnv(env));
+  const auth = await requireAdmin(request, runtimeEnv(env));
   if (auth instanceof Response) return auth;
   const { config, token, user } = auth;
   const method = request.method;

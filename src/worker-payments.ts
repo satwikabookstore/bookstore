@@ -121,11 +121,14 @@ function customerFrom(body: unknown) {
 }
 
 async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
-  const keyId = publicKeyId(env);
-  const secret = keySecret(env);
+  const bound = runtimeEnv(env);
+  console.log("Env Keys:", Object.keys(bound || {}));
+  const keyId = publicKeyId(bound);
+  const secret = keySecret(bound);
   if (!keyId || !secret) {
+    const names = Object.keys(bound || {}).join(", ") || "(none)";
     throw Object.assign(
-      new Error("RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is missing from the worker environment"),
+      new Error(`RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is missing from the worker environment. Env keys: ${names}`),
       { status: 500 },
     );
   }
@@ -138,7 +141,7 @@ async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
     },
   });
   const data = (await response.json().catch(() => ({}))) as {
-    error?: { description?: string };
+    error?: { description?: string; reason?: string };
     id?: string;
     amount?: number;
     currency?: string;
@@ -147,7 +150,8 @@ async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
     notes?: Record<string, string>;
   };
   if (!response.ok) {
-    throw Object.assign(new Error(data.error?.description || "Razorpay request failed"), { status: response.status });
+    const description = data.error?.description || data.error?.reason || `Razorpay request failed (${response.status})`;
+    throw Object.assign(new Error(description), { status: response.status });
   }
   return data;
 }
@@ -157,54 +161,64 @@ async function insertOrder(
   row: Record<string, unknown>,
   items: PricedLine[],
 ) {
-  const service = serviceCredentials(env);
-  if (!service) return null;
-  let payload = { ...row };
-  let inserted: { id?: string } | null = null;
-  for (let attempt = 0; attempt < 12; attempt += 1) {
-    const response = await fetch(`${service.url}/rest/v1/orders`, {
+  try {
+    const service = serviceCredentials(env);
+    if (!service) {
+      console.error("[worker-payments] supabase insert skipped: SUPABASE_SERVICE_ROLE_KEY is not set");
+      return null;
+    }
+    let payload = { ...row };
+    let inserted: { id?: string } | null = null;
+    for (let attempt = 0; attempt < 12; attempt += 1) {
+      const response = await fetch(`${service.url}/rest/v1/orders`, {
+        method: "POST",
+        headers: {
+          apikey: service.key,
+          Authorization: `Bearer ${service.key}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify(payload),
+      });
+      if (response.ok) {
+        const rows = (await response.json()) as { id?: string }[];
+        inserted = rows[0] || null;
+        break;
+      }
+      const text = await response.text();
+      console.error("[worker-payments] supabase insert failed", response.status, text.slice(0, 300));
+      const missing = text.match(/'([a-z0-9_]+)' column/i)?.[1];
+      if (!missing || !(missing in payload)) return null;
+      delete payload[missing];
+    }
+    if (!inserted?.id) return null;
+    const itemsResponse = await fetch(`${service.url}/rest/v1/order_items`, {
       method: "POST",
       headers: {
         apikey: service.key,
         Authorization: `Bearer ${service.key}`,
         "Content-Type": "application/json",
-        Prefer: "return=representation",
+        Prefer: "return=minimal",
       },
-      body: JSON.stringify(payload),
+      body: JSON.stringify(
+        items.map((item) => ({
+          order_id: inserted?.id,
+          ...(item.productId ? { product_id: item.productId } : {}),
+          name_snapshot: item.name,
+          price_paise_snapshot: item.price_paise,
+          quantity: item.qty,
+        })),
+      ),
     });
-    if (response.ok) {
-      const rows = (await response.json()) as { id?: string }[];
-      inserted = rows[0] || null;
-      break;
+    if (!itemsResponse.ok) {
+      const text = await itemsResponse.text();
+      console.error("[worker-payments] supabase order_items insert failed", itemsResponse.status, text.slice(0, 300));
     }
-    const text = await response.text();
-    const missing = text.match(/'([a-z0-9_]+)' column/i)?.[1];
-    if (!missing || !(missing in payload)) {
-      console.error("[worker-payments] order insert failed");
-      return null;
-    }
-    delete payload[missing];
+    return inserted.id;
+  } catch (error) {
+    console.error("[worker-payments] supabase insert failed", error instanceof Error ? error.message : error);
+    return null;
   }
-  if (!inserted?.id) return null;
-  await fetch(`${service.url}/rest/v1/order_items`, {
-    method: "POST",
-    headers: {
-      apikey: service.key,
-      Authorization: `Bearer ${service.key}`,
-      "Content-Type": "application/json",
-      Prefer: "return=minimal",
-    },
-    body: JSON.stringify(
-      items.map((item) => ({
-        order_id: inserted?.id,
-        ...(item.productId ? { product_id: item.productId } : {}),
-        name_snapshot: item.name,
-        price_paise_snapshot: item.price_paise,
-        quantity: item.qty,
-      })),
-    ),
-  }).catch(() => undefined);
-  return inserted.id;
 }
 
 async function createOrder(request: Request, env: unknown) {
@@ -222,9 +236,15 @@ async function createOrder(request: Request, env: unknown) {
   const advance = COD_ADVANCE_PAISE;
   const cod = mode === "cod_advance" && priced.orderTotal > advance;
   const charge = cod ? advance : priced.orderTotal;
+  const amount = Math.round(Number(charge));
+  if (!Number.isInteger(amount) || amount <= 0) {
+    throw Object.assign(new Error("Razorpay amount must be a positive integer number of paise"), { status: 400 });
+  }
   const balance = cod ? priced.orderTotal - advance : 0;
   const number = orderNumber();
-  const storeOrderId = await insertOrder(
+  let storeOrderId: string | null = null;
+  try {
+    storeOrderId = await insertOrder(
     env,
     {
       customer_name: customer.name,
@@ -251,12 +271,15 @@ async function createOrder(request: Request, env: unknown) {
       payment_method: cod ? "cod_advance" : "razorpay",
     },
     priced.items,
-  );
+    );
+  } catch (error) {
+    console.error("[worker-payments] supabase insert failed", error instanceof Error ? error.message : error);
+  }
 
   const rzOrder = await razorpayRequest(env, "orders", {
     method: "POST",
     body: JSON.stringify({
-      amount: charge,
+      amount,
       currency: "INR",
       receipt: `rcpt_${number}`.slice(0, 40),
       notes: {
@@ -362,7 +385,7 @@ async function verifyOrder(request: Request, env: unknown) {
 
 /** Public Razorpay key plus order create/verify when Express is not deployed. */
 export async function publicPaymentResponse(request: Request, env: unknown): Promise<Response | null> {
-  const bound = await runtimeEnv(env);
+  const bound = runtimeEnv(env);
   const pathname = new URL(request.url).pathname;
   if (pathname === "/api/razorpay/key" && request.method === "GET") {
     return json({ keyId: publicKeyId(bound) });

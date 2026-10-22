@@ -4,6 +4,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
+import { runWithRequestEnv } from "./worker-env";
 import { publicPaymentResponse } from "./worker-payments";
 
 type ServerEntry = {
@@ -47,24 +48,48 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+function workerEnv(second: unknown): unknown {
+  if (!second || typeof second !== "object") return second;
+  const record = second as Record<string, unknown>;
+  if (typeof record["RAZORPAY_KEY_ID"] === "string" || typeof record["RAZORPAY_KEY_SECRET"] === "string") {
+    return second;
+  }
+  if (record["env"] && typeof record["env"] === "object") return record["env"];
+  const cloudflare = record["cloudflare"];
+  if (cloudflare && typeof cloudflare === "object") {
+    const nested = cloudflare as Record<string, unknown>;
+    if (nested["env"] && typeof nested["env"] === "object") return nested["env"];
+    return cloudflare;
+  }
+  const context = record["context"];
+  if (context && typeof context === "object") {
+    const ctx = context as Record<string, unknown>;
+    if (ctx["env"] && typeof ctx["env"] === "object") return ctx["env"];
+  }
+  return second;
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
-    try {
-      const admin = await publicAdminResponse(request, env);
-      if (admin) return admin;
-      const payment = await publicPaymentResponse(request, env);
-      if (payment) return payment;
-      const catalog = await publicCatalogResponse(request, env);
-      if (catalog) return catalog;
-      const handler = await getServerEntry();
-      const response = await handler.fetch(request, env, ctx);
-      return await normalizeCatastrophicSsrResponse(response);
-    } catch (error) {
-      console.error(error);
-      return new Response(renderErrorPage(), {
-        status: 500,
-        headers: { "content-type": "text/html; charset=utf-8" },
-      });
-    }
+    const bound = workerEnv(env) ?? workerEnv(ctx);
+    return runWithRequestEnv(bound, async () => {
+      try {
+        const admin = await publicAdminResponse(request, bound);
+        if (admin) return admin;
+        const payment = await publicPaymentResponse(request, bound);
+        if (payment) return payment;
+        const catalog = await publicCatalogResponse(request, bound);
+        if (catalog) return catalog;
+        const handler = await getServerEntry();
+        const response = await handler.fetch(request, { context: { env: bound } });
+        return await normalizeCatastrophicSsrResponse(response);
+      } catch (error) {
+        console.error(error);
+        return new Response(renderErrorPage(), {
+          status: 500,
+          headers: { "content-type": "text/html; charset=utf-8" },
+        });
+      }
+    });
   },
 };
