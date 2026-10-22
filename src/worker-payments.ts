@@ -1,4 +1,4 @@
-import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog";
+import { publicSupabaseFromEnv, quoteShippingRates } from "./worker-catalog";
 import { readBinding, runtimeEnv } from "./worker-env";
 
 const COD_ADVANCE_PAISE = 10000;
@@ -93,8 +93,19 @@ async function priceCart(body: unknown, env: unknown) {
     });
   }
   const subtotal = items.reduce((sum, item) => sum + item.price_paise * item.qty, 0);
-  const quote = worldwideShippingQuote(subtotal);
-  const orderTotal = quote.order_total_paise ?? subtotal;
+  const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+  const customer = record["customer"] && typeof record["customer"] === "object"
+    ? (record["customer"] as Record<string, unknown>)
+    : {};
+  const address = customer["address"] && typeof customer["address"] === "object"
+    ? (customer["address"] as Record<string, unknown>)
+    : {};
+  const pin = String(address["postal"] || record["pincode"] || "").replace(/\D/g, "").slice(0, 6);
+  const quote = await quoteShippingRates(pin, subtotal, env);
+  if (quote.serviceable === false) {
+    throw Object.assign(new Error("Delhivery does not deliver to this PIN code"), { status: 400 });
+  }
+  const orderTotal = quote.order_total_paise ?? subtotal + quote.shipping_charge_paise;
   return { items, subtotal, orderTotal, shipping: quote.shipping_charge_paise };
 }
 

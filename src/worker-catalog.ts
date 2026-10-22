@@ -140,30 +140,193 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
   };
 }
 
-async function cartSubtotalPaise(body: unknown, env: unknown) {
+async function cartShippingInput(body: unknown, env: unknown) {
   const config = publicSupabaseFromEnv(env);
   const lines = cartLines(body);
-  if (!config || lines.length === 0) return null;
+  if (!config || lines.length === 0) return { subtotalPaise: null as number | null, weightGrams: 200 };
   const products = await restGet(
     config,
-    "products?select=slug,price_paise&active=eq.true",
+    "products?select=slug,price_paise,weight_grams&active=eq.true",
   );
-  const prices = new Map<string, number>();
+  const prices = new Map<string, { price: number; weight: number }>();
   for (const product of products) {
     const slug = product["slug"];
     const price = Number(product["price_paise"]);
-    if (typeof slug === "string" && Number.isFinite(price)) prices.set(slug, price);
+    const weight = Number(product["weight_grams"]);
+    if (typeof slug === "string" && Number.isFinite(price)) {
+      prices.set(slug, { price, weight: Number.isFinite(weight) && weight > 0 ? weight : 200 });
+    }
   }
   let total = 0;
+  let weightGrams = 0;
   let matched = false;
   for (const line of lines) {
     const slug = typeof line.productId === "string" ? line.productId : line.slug;
     if (typeof slug !== "string" || !prices.has(slug)) continue;
     const qty = Math.min(10, Math.max(1, Math.round(Number(line.qty) || 1)));
-    total += (prices.get(slug) ?? 0) * qty;
+    const product = prices.get(slug);
+    total += (product?.price ?? 0) * qty;
+    weightGrams += (product?.weight ?? 200) * qty;
     matched = true;
   }
-  return matched ? total : null;
+  return {
+    subtotalPaise: matched ? total : null,
+    weightGrams: matched && weightGrams > 0 ? Math.round(weightGrams) : 200,
+  };
+}
+
+function serverEnv(env: unknown, name: string) {
+  return readEnvValue(env, name) || readProcessEnv(name);
+}
+
+function readProcessEnv(name: string) {
+  try {
+    const value = typeof process !== "undefined" ? process.env[name] : undefined;
+    return typeof value === "string" ? value.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
+function destinationPin(body: unknown) {
+  if (!body || typeof body !== "object") return "";
+  const record = body as Record<string, unknown>;
+  const address = record["address"] && typeof record["address"] === "object"
+    ? (record["address"] as Record<string, unknown>)
+    : {};
+  const customer = record["customer"] && typeof record["customer"] === "object"
+    ? (record["customer"] as Record<string, unknown>)
+    : {};
+  const nested = customer["address"] && typeof customer["address"] === "object"
+    ? (customer["address"] as Record<string, unknown>)
+    : {};
+  const raw = record["pincode"] ?? address["postal"] ?? address["pincode"] ?? nested["postal"] ?? nested["pincode"] ?? "";
+  return String(raw).replace(/\D/g, "").slice(0, 6);
+}
+
+function redact(value: string) {
+  return value.replace(/Token\s+\S+/gi, "Token [redacted]").slice(0, 500);
+}
+
+function saysUnserviceable(value: string) {
+  return /unserviceable|not serviceable|non[-\s]?serviceable|invalid pin|pin\s*codes?\s+(is\s+)?(not|invalid)|no service/i.test(value);
+}
+
+function formatEta(value: unknown) {
+  if (typeof value !== "string" || !value.trim()) return null;
+  const parsed = Date.parse(value);
+  if (!Number.isFinite(parsed)) return value.trim();
+  return new Intl.DateTimeFormat("en-IN", {
+    day: "numeric",
+    month: "short",
+    year: "numeric",
+    timeZone: "Asia/Kolkata",
+  }).format(new Date(parsed));
+}
+
+function unserviceableQuote() {
+  return {
+    ok: true,
+    serviceable: false,
+    delhivery_serviceable: false,
+    prepaid: false,
+    cod: false,
+    courier_name: "Delhivery",
+    etd: null,
+    estimated_delivery_days: null,
+    charge_known: false,
+    error: "Delhivery does not deliver to this PIN code",
+  };
+}
+
+function delhiveryQuote(subtotalPaise: number | null, ratePaise: number, etd: string | null) {
+  const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
+  const subtotal = known ? Math.max(0, Math.round(subtotalPaise)) : null;
+  const shipping = Math.max(0, Math.round(ratePaise));
+  const orderTotal = subtotal == null ? null : subtotal + shipping;
+  return {
+    ok: true,
+    serviceable: true,
+    delhivery_serviceable: true,
+    prepaid: true,
+    cod: orderTotal != null && orderTotal > COD_ADVANCE_PAISE,
+    courier_name: "Delhivery",
+    etd,
+    estimated_delivery_days: null,
+    rate_paise: shipping,
+    shipping_charge_paise: shipping,
+    charge_known: true,
+    free_shipping: shipping === 0,
+    ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
+    cod_checkout: codOffer(orderTotal),
+  };
+}
+
+/** Delhivery invoice charge, or the ₹800 fallback when the token or request fails. */
+export async function quoteShippingRates(pincode: string, subtotalPaise: number | null, env: unknown, weightGrams = 200) {
+  const pin = String(pincode || "").replace(/\D/g, "").slice(0, 6);
+  if (pin.length !== 6) return worldwideShippingQuote(subtotalPaise);
+
+  const token = serverEnv(env, "DELHIVERY_API_TOKEN");
+  const origin = (serverEnv(env, "DELHIVERY_PICKUP_PINCODE") || "560102").replace(/\D/g, "").slice(0, 6);
+  if (!token || origin.length !== 6) {
+    console.error("[shipping/rates] DELHIVERY_API_TOKEN or DELHIVERY_PICKUP_PINCODE is missing; using ₹800 fallback");
+    return worldwideShippingQuote(subtotalPaise);
+  }
+
+  const mode = serverEnv(env, "DELHIVERY_ENV").toLowerCase() === "staging" ? "staging" : "production";
+  const base = mode === "staging" ? "https://staging-express.delhivery.com" : "https://track.delhivery.com";
+  const params = new URLSearchParams({
+    md: "S",
+    ss: "Delivered",
+    d_pin: pin,
+    o_pin: origin,
+    cgm: String(Math.max(1, Math.round(weightGrams) || 200)),
+    pt: "Pre-paid",
+    cod: "0",
+  });
+
+  try {
+    const response = await fetch(`${base}/api/kinko/v1/invoice/charges/.json?${params}`, {
+      headers: {
+        Authorization: `Token ${token}`,
+        Accept: "application/json",
+      },
+    });
+    const text = await response.text();
+    const safe = redact(text);
+    if (saysUnserviceable(safe)) return unserviceableQuote();
+    if (!response.ok) {
+      console.error("[shipping/rates] Delhivery invoice/charges failed", response.status, safe);
+      return worldwideShippingQuote(subtotalPaise);
+    }
+
+    let data: unknown = null;
+    try {
+      data = text ? JSON.parse(text) : null;
+    } catch (error) {
+      console.error("[shipping/rates] Delhivery returned invalid JSON", error, safe);
+      return worldwideShippingQuote(subtotalPaise);
+    }
+    if (Array.isArray(data) && data.length === 0) return unserviceableQuote();
+
+    const row = Array.isArray(data) ? data[0] : data;
+    if (!row || typeof row !== "object") {
+      console.error("[shipping/rates] Delhivery response had no charge row", safe);
+      return worldwideShippingQuote(subtotalPaise);
+    }
+    const record = row as Record<string, unknown>;
+    const amount = Number(record["total_amount"]);
+    const eta = formatEta(record["expected_delivery_date"] ?? record["expected_delivery"] ?? record["etd"]);
+    if (!Number.isFinite(amount) || amount < 0) {
+      console.error("[shipping/rates] Delhivery response missing total_amount", safe);
+      return worldwideShippingQuote(subtotalPaise);
+    }
+    return delhiveryQuote(subtotalPaise, Math.round(amount * 100), eta);
+  } catch (error) {
+    console.error("[shipping/rates] Delhivery request failed", error);
+    return worldwideShippingQuote(subtotalPaise);
+  }
 }
 
 async function shippingRatesResponse(request: Request, env: unknown) {
@@ -174,12 +337,20 @@ async function shippingRatesResponse(request: Request, env: unknown) {
     const url = new URL(request.url);
     body = { pincode: url.searchParams.get("pincode") || "" };
   }
+  let subtotal: number | null = null;
+  let weightGrams = 200;
   try {
-    const subtotal = await cartSubtotalPaise(body, env);
-    return json(worldwideShippingQuote(subtotal));
+    const priced = await cartShippingInput(body, env);
+    subtotal = priced.subtotalPaise;
+    weightGrams = priced.weightGrams;
+  } catch (error) {
+    console.error("[shipping/rates] catalog subtotal failed", error);
+  }
+  try {
+    return json(await quoteShippingRates(destinationPin(body), subtotal, env, weightGrams));
   } catch (error) {
     console.error("[shipping/rates]", error);
-    return json(worldwideShippingQuote(null));
+    return json(worldwideShippingQuote(subtotal));
   }
 }
 

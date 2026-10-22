@@ -99,6 +99,8 @@ type ShippingQuote = {
   cod?: boolean;
   charge_known?: boolean;
   delhivery_serviceable?: boolean;
+  serviceable?: boolean;
+  error?: string;
   cod_checkout?: CodCheckout;
 };
 
@@ -191,7 +193,13 @@ function Checkout() {
           });
           const data = await res.json().catch(() => ({}));
           if (cancelled) return;
-          if (!res.ok || data.serviceable === false || typeof data.shipping_charge_paise !== "number") {
+          if (data.serviceable === false) {
+            setQuote(null);
+            setQuoteError(typeof data.error === "string" ? data.error : "Delhivery does not deliver to this PIN code");
+            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
+            return;
+          }
+          if (!res.ok || typeof data.shipping_charge_paise !== "number") {
             setQuote(worldwideClientQuote(subtotalUsd));
             setQuoteError(null);
             setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
@@ -443,11 +451,11 @@ function Checkout() {
             {quote && !quoteError && (
               <div className="mt-2 space-y-1">
                 <p>
-                  {quote.delhivery_serviceable === false ? "We ship worldwide." : quote.courier_name || "Delhivery"}
-                  {quote.delhivery_serviceable !== false && quote.prepaid ? " · Prepaid" : ""}
+                  {quote.delhivery_serviceable ? quote.courier_name || "Delhivery" : "We ship worldwide."}
+                  {quote.prepaid ? " · Prepaid" : ""}
                   {quote.cod ? " · COD available" : ""}
-                  {quote.etd ? ` · ETA ${quote.etd}` : ""}
                 </p>
+                {quote.etd ? <p>Estimated delivery: {quote.etd}</p> : null}
                 <p className="text-muted-foreground">
                   Shipping:{" "}
                   {quote.free_shipping
