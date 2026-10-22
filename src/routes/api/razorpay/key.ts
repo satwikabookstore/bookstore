@@ -5,8 +5,8 @@ import { publicPaymentResponse } from "@/worker-payments";
 export const Route = createFileRoute("/api/razorpay/key")({
   server: {
     handlers: {
-      GET: async ({ request, context }) => {
-        const response = await publicPaymentResponse(request, runtimeEnv(context));
+      GET: async ({ request }) => {
+        const response = await publicPaymentResponse(request, runtimeEnv());
         return response ?? Response.json({ keyId: "" });
       },
     },

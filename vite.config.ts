@@ -1,15 +1,9 @@
 import tailwindcss from "@tailwindcss/vite";
 import { tanstackStart } from "@tanstack/react-start/plugin/vite";
-import { cloudflare } from "@cloudflare/vite-plugin";
+import { nitro } from "nitro/vite";
 import viteReact from "@vitejs/plugin-react";
 import { defineConfig, loadEnv, type Plugin } from "vite";
 import tsConfigPaths from "vite-tsconfig-paths";
-
-function cloudflareBuildPlugin(): Plugin[] {
-  const plugin = cloudflare({ viteEnvironment: { name: "ssr" } });
-  const list = Array.isArray(plugin) ? plugin : [plugin];
-  return list.map((entry) => ({ ...entry, apply: "build" }));
-}
 
 function firstSet(...values: Array<string | undefined>) {
   for (const value of values) {
@@ -19,7 +13,7 @@ function firstSet(...values: Array<string | undefined>) {
   return "";
 }
 
-/** Public key id only. Payment secrets stay in the Cloudflare runtime env. */
+/** Public key id only. Payment secrets stay in the server environment. */
 function razorpayBuildPlugin(keyId: string): Plugin {
   return {
     name: "razorpay-build-env",
@@ -40,29 +34,28 @@ export default defineConfig(({ mode }) => {
     fileEnv.VITE_RAZORPAY_KEY_ID,
   );
   return {
-  define: {
-    "import.meta.env.VITE_RAZORPAY_KEY_ID": JSON.stringify(razorpayKeyId),
-  },
-  plugins: [
-    razorpayBuildPlugin(razorpayKeyId),
-    ...cloudflareBuildPlugin(),
-    tanstackStart({
-      server: { entry: "server" },
-    }),
-    viteReact(),
-    tailwindcss(),
-    tsConfigPaths(),
-  ],
-  server: {
-    port: 5173,
-    strictPort: false,
-    proxy: {
-      "/api": {
-        target: "http://localhost:5000",
-        changeOrigin: true,
+    define: {
+      "import.meta.env.VITE_RAZORPAY_KEY_ID": JSON.stringify(razorpayKeyId),
+    },
+    plugins: [
+      razorpayBuildPlugin(razorpayKeyId),
+      tanstackStart({
+        server: { entry: "server" },
+      }),
+      nitro({ preset: "vercel" }),
+      viteReact(),
+      tailwindcss(),
+      tsConfigPaths(),
+    ],
+    server: {
+      port: 5173,
+      strictPort: false,
+      proxy: {
+        "/api": {
+          target: "http://localhost:5000",
+          changeOrigin: true,
+        },
       },
     },
-  },
-};
+  };
 });
-

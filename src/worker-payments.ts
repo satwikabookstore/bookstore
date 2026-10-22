@@ -22,7 +22,7 @@ function publicKeyId(env: unknown) {
   );
 }
 
-/** Runtime Cloudflare binding only. Never baked into the build. */
+/** Runtime server environment only. Never baked into the build. */
 function keySecret(env: unknown) {
   return readEnvValue(env, "RAZORPAY_KEY_SECRET");
 }
@@ -121,14 +121,14 @@ function customerFrom(body: unknown) {
 }
 
 async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
-  const bound = runtimeEnv(env);
+  const bound = runtimeEnv();
   console.log("Env Keys:", Object.keys(bound || {}));
   const keyId = publicKeyId(bound);
   const secret = keySecret(bound);
   if (!keyId || !secret) {
     const names = Object.keys(bound || {}).join(", ") || "(none)";
     throw Object.assign(
-      new Error(`RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is missing from the worker environment. Env keys: ${names}`),
+      new Error(`RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is missing from the server environment. Env keys: ${names}`),
       { status: 500 },
     );
   }
@@ -337,7 +337,7 @@ async function verifyOrder(request: Request, env: unknown) {
   }
   const secret = keySecret(env);
   if (!secret) {
-    return json({ ok: false, error: "RAZORPAY_KEY_SECRET is missing from the worker environment" }, 500);
+    return json({ ok: false, error: "RAZORPAY_KEY_SECRET is missing from the server environment" }, 500);
   }
   const expected = await hmacHex(secret, `${orderId}|${paymentId}`);
   if (!safeEqual(expected, signature)) return json({ ok: false });
@@ -385,7 +385,7 @@ async function verifyOrder(request: Request, env: unknown) {
 
 /** Public Razorpay key plus order create/verify when Express is not deployed. */
 export async function publicPaymentResponse(request: Request, env: unknown): Promise<Response | null> {
-  const bound = runtimeEnv(env);
+  const bound = runtimeEnv();
   const pathname = new URL(request.url).pathname;
   if (pathname === "/api/razorpay/key" && request.method === "GET") {
     return json({ keyId: publicKeyId(bound) });

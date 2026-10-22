@@ -1,25 +1,11 @@
 import "./lib/error-capture";
 
+import handler, { createServerEntry } from "@tanstack/react-start/server-entry";
 import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
-import { runWithRequestEnv } from "./worker-env";
-
-type ServerEntry = {
-  fetch: (request: Request, env: unknown, ctx: unknown) => Promise<Response> | Response;
-};
-
-let serverEntryPromise: Promise<ServerEntry> | undefined;
-
-async function getServerEntry(): Promise<ServerEntry> {
-  if (!serverEntryPromise) {
-    serverEntryPromise = import("@tanstack/react-start/server-entry").then(
-      (m) => (m.default ?? m) as ServerEntry,
-    );
-  }
-  return serverEntryPromise;
-}
+import { runtimeEnv } from "./worker-env";
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
@@ -47,36 +33,22 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
-function keyNames(value: unknown): string[] {
-  if (!value || typeof value !== "object") return [];
-  try {
-    return Object.keys(value as object);
-  } catch {
-    return [];
-  }
-}
-
-export default {
-  async fetch(request: Request, env: unknown, ctx: unknown) {
-    console.log("fetch env keys:", keyNames(env));
-    return runWithRequestEnv(env, async () => {
-      try {
-        const admin = await publicAdminResponse(request, env);
-        if (admin) return admin;
-        const catalog = await publicCatalogResponse(request, env);
-        if (catalog) return catalog;
-        const handler = await getServerEntry();
-        const response = await handler.fetch(request, {
-          context: { env, cloudflare: { env } },
-        });
-        return await normalizeCatastrophicSsrResponse(response);
-      } catch (error) {
-        console.error(error);
-        return new Response(renderErrorPage(), {
-          status: 500,
-          headers: { "content-type": "text/html; charset=utf-8" },
-        });
-      }
-    });
+export default createServerEntry({
+  async fetch(request) {
+    try {
+      const env = runtimeEnv();
+      const admin = await publicAdminResponse(request, env);
+      if (admin) return admin;
+      const catalog = await publicCatalogResponse(request, env);
+      if (catalog) return catalog;
+      const response = await handler.fetch(request);
+      return await normalizeCatastrophicSsrResponse(response);
+    } catch (error) {
+      console.error(error);
+      return new Response(renderErrorPage(), {
+        status: 500,
+        headers: { "content-type": "text/html; charset=utf-8" },
+      });
+    }
   },
-};
+});
