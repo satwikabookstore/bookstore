@@ -85,7 +85,7 @@ function cartLines(body: unknown): CartLine[] {
   return Array.isArray(cart) ? (cart as CartLine[]) : [];
 }
 
-function codOffer(orderTotal: number | null) {
+function codOffer(orderTotal: number | null, pinReady = false) {
   const advance = COD_ADVANCE_PAISE;
   if (orderTotal == null || orderTotal <= advance) {
     return {
@@ -97,7 +97,9 @@ function codOffer(orderTotal: number | null) {
       terms: COD_TERMS,
       message:
         orderTotal == null
-          ? "Enter a 6-digit PIN to see Cash on Delivery."
+          ? pinReady
+            ? "Cash on Delivery will appear once the bag total is confirmed."
+            : "Enter a 6-digit PIN to see Cash on Delivery."
           : "This order is paid in full because it is within the advance.",
     };
   }
@@ -113,7 +115,7 @@ function codOffer(orderTotal: number | null) {
 }
 
 /** Flat worldwide quote. Delhivery coverage is not required to accept the order. */
-export function worldwideShippingQuote(subtotalPaise: number | null) {
+export function worldwideShippingQuote(subtotalPaise: number | null, pinReady = false) {
   const threshold = paiseFromUsd(FREE_SHIPPING_USD);
   const flat = FALLBACK_SHIPPING_PAISE;
   const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
@@ -136,7 +138,7 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
     free_shipping: Boolean(free),
     free_shipping_threshold_paise: threshold,
     ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
-    cod_checkout: codOffer(orderTotal),
+    cod_checkout: codOffer(orderTotal, pinReady),
   };
 }
 
@@ -146,32 +148,32 @@ async function cartShippingInput(body: unknown, env: unknown) {
   if (!config || lines.length === 0) return { subtotalPaise: null as number | null, weightGrams: 200 };
   const products = await restGet(
     config,
-    "products?select=slug,price_paise,weight_grams&active=eq.true",
+    "products?select=id,slug,price_paise&active=eq.true",
   );
-  const prices = new Map<string, { price: number; weight: number }>();
+  const prices = new Map<string, number>();
   for (const product of products) {
-    const slug = product["slug"];
     const price = Number(product["price_paise"]);
-    const weight = Number(product["weight_grams"]);
-    if (typeof slug === "string" && Number.isFinite(price)) {
-      prices.set(slug, { price, weight: Number.isFinite(weight) && weight > 0 ? weight : 200 });
-    }
+    if (!Number.isFinite(price)) continue;
+    const slug = product["slug"];
+    const id = product["id"];
+    if (typeof slug === "string" && slug) prices.set(slug, price);
+    if (typeof id === "string" && id) prices.set(id, price);
   }
   let total = 0;
-  let weightGrams = 0;
   let matched = false;
   for (const line of lines) {
-    const slug = typeof line.productId === "string" ? line.productId : line.slug;
-    if (typeof slug !== "string" || !prices.has(slug)) continue;
+    const key = typeof line.productId === "string" ? line.productId : line.slug;
+    if (typeof key !== "string" || !prices.has(key)) continue;
     const qty = Math.min(10, Math.max(1, Math.round(Number(line.qty) || 1)));
-    const product = prices.get(slug);
-    total += (product?.price ?? 0) * qty;
-    weightGrams += (product?.weight ?? 200) * qty;
+    total += (prices.get(key) ?? 0) * qty;
     matched = true;
+  }
+  if (!matched) {
+    console.error("[shipping/rates] cart lines did not match any active product", lines.length);
   }
   return {
     subtotalPaise: matched ? total : null,
-    weightGrams: matched && weightGrams > 0 ? Math.round(weightGrams) : 200,
+    weightGrams: 200,
   };
 }
 
@@ -239,7 +241,7 @@ function unserviceableQuote() {
   };
 }
 
-function delhiveryQuote(subtotalPaise: number | null, ratePaise: number, etd: string | null) {
+function delhiveryQuote(subtotalPaise: number | null, ratePaise: number, etd: string | null, pinReady = false) {
   const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
   const subtotal = known ? Math.max(0, Math.round(subtotalPaise)) : null;
   const shipping = Math.max(0, Math.round(ratePaise));
@@ -258,20 +260,21 @@ function delhiveryQuote(subtotalPaise: number | null, ratePaise: number, etd: st
     charge_known: true,
     free_shipping: shipping === 0,
     ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
-    cod_checkout: codOffer(orderTotal),
+    cod_checkout: codOffer(orderTotal, pinReady),
   };
 }
 
 /** Delhivery invoice charge, or the ₹800 fallback when the token or request fails. */
 export async function quoteShippingRates(pincode: string, subtotalPaise: number | null, env: unknown, weightGrams = 200) {
   const pin = String(pincode || "").replace(/\D/g, "").slice(0, 6);
-  if (pin.length !== 6) return worldwideShippingQuote(subtotalPaise);
+  const pinReady = pin.length === 6;
+  if (!pinReady) return worldwideShippingQuote(subtotalPaise, false);
 
   const token = serverEnv(env, "DELHIVERY_API_TOKEN");
   const origin = (serverEnv(env, "DELHIVERY_PICKUP_PINCODE") || "560102").replace(/\D/g, "").slice(0, 6);
   if (!token || origin.length !== 6) {
     console.error("[shipping/rates] DELHIVERY_API_TOKEN or DELHIVERY_PICKUP_PINCODE is missing; using ₹800 fallback");
-    return worldwideShippingQuote(subtotalPaise);
+    return worldwideShippingQuote(subtotalPaise, pinReady);
   }
 
   const mode = serverEnv(env, "DELHIVERY_ENV").toLowerCase() === "staging" ? "staging" : "production";
@@ -298,7 +301,7 @@ export async function quoteShippingRates(pincode: string, subtotalPaise: number 
     if (saysUnserviceable(safe)) return unserviceableQuote();
     if (!response.ok) {
       console.error("[shipping/rates] Delhivery invoice/charges failed", response.status, safe);
-      return worldwideShippingQuote(subtotalPaise);
+      return worldwideShippingQuote(subtotalPaise, pinReady);
     }
 
     let data: unknown = null;
@@ -306,26 +309,26 @@ export async function quoteShippingRates(pincode: string, subtotalPaise: number 
       data = text ? JSON.parse(text) : null;
     } catch (error) {
       console.error("[shipping/rates] Delhivery returned invalid JSON", error, safe);
-      return worldwideShippingQuote(subtotalPaise);
+      return worldwideShippingQuote(subtotalPaise, pinReady);
     }
     if (Array.isArray(data) && data.length === 0) return unserviceableQuote();
 
     const row = Array.isArray(data) ? data[0] : data;
     if (!row || typeof row !== "object") {
       console.error("[shipping/rates] Delhivery response had no charge row", safe);
-      return worldwideShippingQuote(subtotalPaise);
+      return worldwideShippingQuote(subtotalPaise, pinReady);
     }
     const record = row as Record<string, unknown>;
     const amount = Number(record["total_amount"]);
     const eta = formatEta(record["expected_delivery_date"] ?? record["expected_delivery"] ?? record["etd"]);
     if (!Number.isFinite(amount) || amount < 0) {
       console.error("[shipping/rates] Delhivery response missing total_amount", safe);
-      return worldwideShippingQuote(subtotalPaise);
+      return worldwideShippingQuote(subtotalPaise, pinReady);
     }
-    return delhiveryQuote(subtotalPaise, Math.round(amount * 100), eta);
+    return delhiveryQuote(subtotalPaise, Math.round(amount * 100), eta, pinReady);
   } catch (error) {
     console.error("[shipping/rates] Delhivery request failed", error);
-    return worldwideShippingQuote(subtotalPaise);
+    return worldwideShippingQuote(subtotalPaise, pinReady);
   }
 }
 
