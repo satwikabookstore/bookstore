@@ -68,7 +68,8 @@ function joinedProduct(value: unknown) {
 
 const INR_PER_USD = 83.5;
 const FREE_SHIPPING_USD = 75;
-const WORLDWIDE_SHIPPING_USD = 8;
+/** Used when Delhivery is not configured or its quote fails. ₹800. */
+const FALLBACK_SHIPPING_PAISE = 80000;
 const COD_ADVANCE_PAISE = 10000;
 const COD_TERMS = "I agree the advance is non-refundable if I refuse delivery";
 
@@ -114,7 +115,7 @@ function codOffer(orderTotal: number | null) {
 /** Flat worldwide quote. Delhivery coverage is not required to accept the order. */
 export function worldwideShippingQuote(subtotalPaise: number | null) {
   const threshold = paiseFromUsd(FREE_SHIPPING_USD);
-  const flat = paiseFromUsd(WORLDWIDE_SHIPPING_USD);
+  const flat = FALLBACK_SHIPPING_PAISE;
   const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
   const subtotal = known ? Math.max(0, Math.round(subtotalPaise)) : null;
   const free = subtotal != null && subtotal >= threshold;
@@ -127,8 +128,8 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
     prepaid: true,
     cod: orderTotal != null && orderTotal > COD_ADVANCE_PAISE,
     courier_name: "Worldwide shipping",
-    etd: null,
-    estimated_delivery_days: null,
+    etd: "5–8 business days",
+    estimated_delivery_days: 7,
     rate_paise: flat,
     shipping_charge_paise: shipping,
     charge_known: true,
@@ -177,8 +178,7 @@ async function shippingRatesResponse(request: Request, env: unknown) {
     const subtotal = await cartSubtotalPaise(body, env);
     return json(worldwideShippingQuote(subtotal));
   } catch (error) {
-    const message = error instanceof Error ? error.message : "Could not price shipping";
-    console.error("[worker-shipping]", message);
+    console.error("[shipping/rates]", error);
     return json(worldwideShippingQuote(null));
   }
 }

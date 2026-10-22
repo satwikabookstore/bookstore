@@ -55,10 +55,10 @@ function paiseToUsd(paise: number) {
   return paise / 100 / FALLBACK_RATES.INR;
 }
 
-/** Used when the rates API is unreachable or Delhivery does not cover the PIN. */
+/** Used when the rates API is unreachable. ₹800, or free over the store threshold. */
 function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
   const free = subtotalUsd >= FREE_SHIPPING_USD;
-  const shippingPaise = free ? 0 : Math.round(8 * FALLBACK_RATES.INR * 100);
+  const shippingPaise = free ? 0 : 80000;
   const subtotalPaise = Math.round(subtotalUsd * FALLBACK_RATES.INR * 100);
   const orderTotal = subtotalPaise + shippingPaise;
   return {
@@ -67,6 +67,8 @@ function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
     order_total_paise: orderTotal,
     free_shipping: free,
     courier_name: "Worldwide shipping",
+    etd: "5–8 business days",
+    estimated_delivery_days: 7,
     prepaid: true,
     cod: orderTotal > 10000,
     charge_known: true,
@@ -189,7 +191,7 @@ function Checkout() {
           });
           const data = await res.json().catch(() => ({}));
           if (cancelled) return;
-          if (!res.ok || data.serviceable === false) {
+          if (!res.ok || data.serviceable === false || typeof data.shipping_charge_paise !== "number") {
             setQuote(worldwideClientQuote(subtotalUsd));
             setQuoteError(null);
             setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
