@@ -122,6 +122,14 @@ export async function downloadOrdersCsv(params: Record<string, string | undefine
   URL.revokeObjectURL(url);
 }
 
+export function fetchAdminCoupons() {
+  return adminFetch("/api/admin/coupons");
+}
+
+export function createAdminCoupon(body: Record<string, unknown>) {
+  return adminFetch("/api/admin/coupons", { method: "POST", body: JSON.stringify(body) });
+}
+
 export function fetchAdminReviews() {
   return adminFetch("/api/admin/reviews");
 }

@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, LogOut, MessageSquareHeart, Package, Settings, ShoppingBag } from "lucide-react";
+import { LayoutDashboard, LogOut, MessageSquareHeart, Package, Settings, ShoppingBag, Ticket } from "lucide-react";
 import { adminSignOut } from "@/lib/supabase-client";
 import { cn } from "@/lib/utils";
 import { Button } from "@/components/ui/button";
@@ -9,6 +9,7 @@ const nav = [
   { to: "/admin/products", label: "Products", icon: Package },
   { to: "/admin/orders", label: "Orders", icon: ShoppingBag },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquareHeart },
+  { to: "/admin/coupons", label: "Coupons", icon: Ticket },
   { to: "/admin/settings", label: "Settings", icon: Settings },
 ] as const;
 

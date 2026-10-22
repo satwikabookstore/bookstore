@@ -71,3 +71,64 @@ export async function evaluateCoupon(code, cartSubtotal) {
     total_paise: subtotalPaise - discountPaise,
   };
 }
+
+export function couponRowFromBody(body = {}) {
+  const code = String(body.code || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,40}$/.test(code)) return { error: "Use 2–40 letters or numbers" };
+  const discountType = body.discount_type === "flat" || body.discount_type === "percentage" ? body.discount_type : "";
+  if (!discountType) return { error: "Choose percentage or flat" };
+  const discountValue = Number(body.discount_value);
+  if (!Number.isFinite(discountValue) || discountValue <= 0) return { error: "Enter a discount value" };
+  if (discountType === "percentage" && discountValue > 100) return { error: "Percentage cannot be more than 100" };
+  const rawMin = body.min_order_value;
+  const minBlank = rawMin == null || String(rawMin).trim() === "";
+  const minOrder = minBlank ? null : Number(rawMin);
+  if (minOrder != null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+    return { error: "Minimum order must be zero or more" };
+  }
+  return {
+    row: {
+      code,
+      discount_type: discountType,
+      discount_value: discountValue,
+      min_order_value: minOrder,
+      is_active: body.is_active !== false && body.is_active !== "false",
+    },
+  };
+}
+
+export async function listCoupons() {
+  const supabase = getServiceClient();
+  if (!supabase) throw Object.assign(new Error("SUPABASE_SERVICE_ROLE_KEY is not set"), { status: 503 });
+  let result = await supabase
+    .from("coupons")
+    .select("id,code,discount_type,discount_value,min_order_value,is_active,expires_at,created_at")
+    .order("created_at", { ascending: false });
+  if (result.error && /created_at/i.test(result.error.message || "")) {
+    result = await supabase
+      .from("coupons")
+      .select("id,code,discount_type,discount_value,min_order_value,is_active,expires_at")
+      .order("id", { ascending: false });
+  }
+  if (result.error) {
+    console.error("[coupons] list failed", result.error.message);
+    throw Object.assign(new Error("Could not load coupons"), { status: 500 });
+  }
+  return result.data || [];
+}
+
+export async function createCoupon(body) {
+  const parsed = couponRowFromBody(body);
+  if (parsed.error) throw Object.assign(new Error(parsed.error), { status: 400 });
+  const supabase = getServiceClient();
+  if (!supabase) throw Object.assign(new Error("SUPABASE_SERVICE_ROLE_KEY is not set"), { status: 503 });
+  const { data, error } = await supabase.from("coupons").insert(parsed.row).select("*").single();
+  if (error) {
+    if (/duplicate|23505/i.test(error.message || "")) {
+      throw Object.assign(new Error("This coupon code already exists"), { status: 400 });
+    }
+    console.error("[coupons] create failed", error.message);
+    throw Object.assign(new Error("Could not create coupon"), { status: 400 });
+  }
+  return data;
+}

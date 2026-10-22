@@ -26,6 +26,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as TrackRouteImport } from './routes/track'
 import { Route as TrackOrderRouteImport } from './routes/track-order'
 import { Route as AdminIndexRouteImport } from './routes/admin/index'
+import { Route as AdminCouponsRouteImport } from './routes/admin/coupons'
 import { Route as AdminLoginRouteImport } from './routes/admin/login'
 import { Route as AdminOrdersRouteImport } from './routes/admin/orders'
 import { Route as AdminProductsRouteImport } from './routes/admin/products'
@@ -34,6 +35,7 @@ import { Route as AdminSettingsRouteImport } from './routes/admin/settings'
 import { Route as ApiProductsRouteImport } from './routes/api/products'
 import { Route as ApiReviewsRouteImport } from './routes/api/reviews'
 import { Route as ProductsSlugRouteImport } from './routes/products.$slug'
+import { Route as ApiAdminCouponsRouteImport } from './routes/api/admin/coupons'
 import { Route as ApiAdminMeRouteImport } from './routes/api/admin/me'
 import { Route as ApiAdminOrdersRouteImport } from './routes/api/admin/orders'
 import { Route as ApiAdminProductsRouteImport } from './routes/api/admin/products'
@@ -130,6 +132,11 @@ const AdminIndexRoute = AdminIndexRouteImport.update({
   path: '/',
   getParentRoute: () => AdminRouteRoute,
 } as any)
+const AdminCouponsRoute = AdminCouponsRouteImport.update({
+  id: '/coupons',
+  path: '/coupons',
+  getParentRoute: () => AdminRouteRoute,
+} as any)
 const AdminLoginRoute = AdminLoginRouteImport.update({
   id: '/login',
   path: '/login',
@@ -168,6 +175,11 @@ const ApiReviewsRoute = ApiReviewsRouteImport.update({
 const ProductsSlugRoute = ProductsSlugRouteImport.update({
   id: '/products/$slug',
   path: '/products/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiAdminCouponsRoute = ApiAdminCouponsRouteImport.update({
+  id: '/api/admin/coupons',
+  path: '/api/admin/coupons',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiAdminMeRoute = ApiAdminMeRouteImport.update({
@@ -238,6 +250,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/track-order': typeof TrackOrderRoute
+  '/admin/coupons': typeof AdminCouponsRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/products': typeof AdminProductsRoute
@@ -247,6 +260,7 @@ export interface FileRoutesByFullPath {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/admin/coupons': typeof ApiAdminCouponsRoute
   '/api/admin/me': typeof ApiAdminMeRoute
   '/api/admin/orders': typeof ApiAdminOrdersRoute
   '/api/admin/products': typeof ApiAdminProductsRoute
@@ -274,6 +288,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/track-order': typeof TrackOrderRoute
+  '/admin/coupons': typeof AdminCouponsRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/products': typeof AdminProductsRoute
@@ -283,6 +298,7 @@ export interface FileRoutesByTo {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin': typeof AdminIndexRoute
+  '/api/admin/coupons': typeof ApiAdminCouponsRoute
   '/api/admin/me': typeof ApiAdminMeRoute
   '/api/admin/orders': typeof ApiAdminOrdersRoute
   '/api/admin/products': typeof ApiAdminProductsRoute
@@ -312,6 +328,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/track': typeof TrackRoute
   '/track-order': typeof TrackOrderRoute
+  '/admin/coupons': typeof AdminCouponsRoute
   '/admin/login': typeof AdminLoginRoute
   '/admin/orders': typeof AdminOrdersRoute
   '/admin/products': typeof AdminProductsRoute
@@ -321,6 +338,7 @@ export interface FileRoutesById {
   '/api/reviews': typeof ApiReviewsRoute
   '/products/$slug': typeof ProductsSlugRoute
   '/admin/': typeof AdminIndexRoute
+  '/api/admin/coupons': typeof ApiAdminCouponsRoute
   '/api/admin/me': typeof ApiAdminMeRoute
   '/api/admin/orders': typeof ApiAdminOrdersRoute
   '/api/admin/products': typeof ApiAdminProductsRoute
@@ -351,6 +369,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/track'
     | '/track-order'
+    | '/admin/coupons'
     | '/admin/login'
     | '/admin/orders'
     | '/admin/products'
@@ -360,6 +379,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/admin/coupons'
     | '/api/admin/me'
     | '/api/admin/orders'
     | '/api/admin/products'
@@ -387,6 +407,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/track'
     | '/track-order'
+    | '/admin/coupons'
     | '/admin/login'
     | '/admin/orders'
     | '/admin/products'
@@ -396,6 +417,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin'
+    | '/api/admin/coupons'
     | '/api/admin/me'
     | '/api/admin/orders'
     | '/api/admin/products'
@@ -424,6 +446,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/track'
     | '/track-order'
+    | '/admin/coupons'
     | '/admin/login'
     | '/admin/orders'
     | '/admin/products'
@@ -433,6 +456,7 @@ export interface FileRouteTypes {
     | '/api/reviews'
     | '/products/$slug'
     | '/admin/'
+    | '/api/admin/coupons'
     | '/api/admin/me'
     | '/api/admin/orders'
     | '/api/admin/products'
@@ -465,6 +489,7 @@ export interface RootRouteChildren {
   ApiProductsRoute: typeof ApiProductsRoute
   ApiReviewsRoute: typeof ApiReviewsRoute
   ProductsSlugRoute: typeof ProductsSlugRoute
+  ApiAdminCouponsRoute: typeof ApiAdminCouponsRoute
   ApiAdminMeRoute: typeof ApiAdminMeRoute
   ApiAdminOrdersRoute: typeof ApiAdminOrdersRoute
   ApiAdminProductsRoute: typeof ApiAdminProductsRoute
@@ -598,6 +623,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AdminIndexRouteImport
       parentRoute: typeof AdminRouteRoute
     }
+    '/admin/coupons': {
+      id: '/admin/coupons'
+      path: '/coupons'
+      fullPath: '/admin/coupons'
+      preLoaderRoute: typeof AdminCouponsRouteImport
+      parentRoute: typeof AdminRouteRoute
+    }
     '/admin/login': {
       id: '/admin/login'
       path: '/login'
@@ -652,6 +684,13 @@ declare module '@tanstack/react-router' {
       path: '/products/$slug'
       fullPath: '/products/$slug'
       preLoaderRoute: typeof ProductsSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/admin/coupons': {
+      id: '/api/admin/coupons'
+      path: '/api/admin/coupons'
+      fullPath: '/api/admin/coupons'
+      preLoaderRoute: typeof ApiAdminCouponsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/admin/me': {
@@ -728,6 +767,7 @@ declare module '@tanstack/react-router' {
 }
 
 interface AdminRouteRouteChildren {
+  AdminCouponsRoute: typeof AdminCouponsRoute
   AdminLoginRoute: typeof AdminLoginRoute
   AdminOrdersRoute: typeof AdminOrdersRoute
   AdminProductsRoute: typeof AdminProductsRoute
@@ -737,6 +777,7 @@ interface AdminRouteRouteChildren {
 }
 
 const AdminRouteRouteChildren: AdminRouteRouteChildren = {
+  AdminCouponsRoute: AdminCouponsRoute,
   AdminLoginRoute: AdminLoginRoute,
   AdminOrdersRoute: AdminOrdersRoute,
   AdminProductsRoute: AdminProductsRoute,
@@ -769,6 +810,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiProductsRoute: ApiProductsRoute,
   ApiReviewsRoute: ApiReviewsRoute,
   ProductsSlugRoute: ProductsSlugRoute,
+  ApiAdminCouponsRoute: ApiAdminCouponsRoute,
   ApiAdminMeRoute: ApiAdminMeRoute,
   ApiAdminOrdersRoute: ApiAdminOrdersRoute,
   ApiAdminProductsRoute: ApiAdminProductsRoute,

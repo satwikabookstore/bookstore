@@ -18,6 +18,7 @@ import {
   updateReview,
 } from "./reviewStore.js";
 import { getServiceClient, hasSupabase } from "./supabase.js";
+import { createCoupon, listCoupons } from "./coupons.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -62,6 +63,24 @@ adminRouter.get("/stats", async (_req, res) => {
   } catch (err) {
     console.error("[admin/stats]", err);
     res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.get("/coupons", async (_req, res) => {
+  try {
+    const coupons = await listCoupons();
+    res.json({ ok: true, coupons });
+  } catch (err) {
+    res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.post("/coupons", async (req, res) => {
+  try {
+    const coupon = await createCoupon(req.body ?? {});
+    res.status(201).json({ ok: true, coupon });
+  } catch (err) {
+    res.status(err.status || 400).json({ ok: false, error: err.message });
   }
 });
 

@@ -39,6 +39,14 @@ function errorMessage(data: unknown, fallback: string) {
   return fallback;
 }
 
+function serviceConfig(): PublicSupabase | null {
+  const env = runtimeEnv();
+  const url = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
+  const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
+  if (!url || !key) return null;
+  return { url, key };
+}
+
 async function rest(config: PublicSupabase, token: string, path: string, init: RequestInit = {}) {
   const headers = new Headers(init.headers);
   headers.set("apikey", config.key);
@@ -294,6 +302,51 @@ async function readBody(request: Request) {
   } catch {
     return {};
   }
+}
+
+function duplicateCoupon(data: unknown) {
+  return /duplicate|23505|already exists/i.test(errorMessage(data, ""));
+}
+
+function couponWrite(input: Record<string, unknown>): { error: string } | { row: Record<string, unknown> } {
+  const code = String(input.code || "").trim().toUpperCase();
+  if (!/^[A-Z0-9]{2,40}$/.test(code)) return { error: "Use 2–40 letters or numbers" };
+  const discountType = input.discount_type === "flat" || input.discount_type === "percentage" ? input.discount_type : "";
+  if (!discountType) return { error: "Choose percentage or flat" };
+  const discountValue = Number(input.discount_value);
+  if (!Number.isFinite(discountValue) || discountValue <= 0) return { error: "Enter a discount value" };
+  if (discountType === "percentage" && discountValue > 100) return { error: "Percentage cannot be more than 100" };
+  const rawMin = input.min_order_value;
+  const minBlank = rawMin == null || String(rawMin).trim() === "";
+  const minOrder = minBlank ? null : Number(rawMin);
+  if (minOrder != null && (!Number.isFinite(minOrder) || minOrder < 0)) {
+    return { error: "Minimum order must be zero or more" };
+  }
+  return {
+    row: {
+      code,
+      discount_type: discountType,
+      discount_value: discountValue,
+      min_order_value: minOrder,
+      is_active: input.is_active !== false && input.is_active !== "false",
+    },
+  };
+}
+
+async function listCoupons() {
+  const config = serviceConfig();
+  if (!config) return { ok: false, status: 503, data: { message: "SUPABASE_SERVICE_ROLE_KEY is not set" } };
+  const newest = await rest(
+    config,
+    config.key,
+    "coupons?select=id,code,discount_type,discount_value,min_order_value,is_active,expires_at,created_at&order=created_at.desc",
+  );
+  if (newest.ok || !/created_at/i.test(errorMessage(newest.data, ""))) return newest;
+  return rest(
+    config,
+    config.key,
+    "coupons?select=id,code,discount_type,discount_value,min_order_value,is_active,expires_at&order=id.desc",
+  );
 }
 
 function isUuid(value: string) {
@@ -575,6 +628,30 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       );
     }
     return json({ ok: true, settings: next });
+  }
+
+  if (path === "/api/admin/coupons" && method === "GET") {
+    const result = await listCoupons();
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load coupons") }, result.status === 503 ? 503 : 502);
+    return json({ ok: true, coupons: Array.isArray(result.data) ? result.data : [] });
+  }
+
+  if (path === "/api/admin/coupons" && method === "POST") {
+    const config = serviceConfig();
+    if (!config) return json({ ok: false, error: "SUPABASE_SERVICE_ROLE_KEY is not set" }, 503);
+    const parsed = couponWrite(await readBody(request));
+    if ("error" in parsed) return json({ ok: false, error: parsed.error }, 400);
+    const result = await rest(config, config.key, "coupons?select=*", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify(parsed.row),
+    });
+    if (!result.ok) {
+      const error = duplicateCoupon(result.data) ? "This coupon code already exists" : errorMessage(result.data, "Could not create coupon");
+      return json({ ok: false, error }, 400);
+    }
+    const coupon = Array.isArray(result.data) ? result.data[0] : result.data;
+    return json({ ok: true, coupon }, 201);
   }
 
   if (path === "/api/admin/reviews" && method === "GET") {
