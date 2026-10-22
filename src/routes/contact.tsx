@@ -22,6 +22,15 @@ function Contact() {
   return (
     <div className="mx-auto max-w-xl px-4">
       <PageHeader title="Contact us">We reply within one business day.<br />Use the form below · Mon–Fri, 9am–5pm</PageHeader>
+      <address className="mb-8 text-sm not-italic text-muted-foreground">
+        Snacelace Jewelry Ltd.<br />
+        No. 814, 16th Main Rd<br />
+        Near MICO Layout<br />
+        Lakshmi Layout, 2nd Stage<br />
+        BTM Layout<br />
+        Near police station<br />
+        Bengaluru, Karnataka 560076
+      </address>
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
         const r = schema.safeParse(f);
