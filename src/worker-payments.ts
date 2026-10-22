@@ -1,4 +1,5 @@
 import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog";
+import { runtimeEnv } from "./worker-env";
 
 const COD_ADVANCE_PAISE = 10000;
 
@@ -18,8 +19,7 @@ function readEnvValue(env: unknown, name: string) {
     const value = (source as Record<string, unknown>)[name];
     if (typeof value === "string" && value.trim()) return value.trim();
   }
-  const fromProcess = typeof process !== "undefined" ? process.env?.[name] : undefined;
-  return typeof fromProcess === "string" ? fromProcess.trim() : "";
+  return "";
 }
 
 function baked(value: string) {
@@ -137,7 +137,10 @@ async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
   const keyId = publicKeyId(env);
   const secret = keySecret(env);
   if (!keyId || !secret) {
-    throw Object.assign(new Error("Razorpay is not configured on the live site"), { status: 503 });
+    throw Object.assign(
+      new Error("RAZORPAY_KEY_ID or RAZORPAY_KEY_SECRET is missing from the worker environment"),
+      { status: 500 },
+    );
   }
   const response = await fetch(`https://api.razorpay.com/v1/${path}`, {
     ...init,
@@ -323,7 +326,9 @@ async function verifyOrder(request: Request, env: unknown) {
     return json({ ok: false, error: "Missing payment fields" }, 400);
   }
   const secret = keySecret(env);
-  if (!secret) return json({ ok: false, error: "Razorpay is not configured on the live site" }, 503);
+  if (!secret) {
+    return json({ ok: false, error: "RAZORPAY_KEY_SECRET is missing from the worker environment" }, 500);
+  }
   const expected = await hmacHex(secret, `${orderId}|${paymentId}`);
   if (!safeEqual(expected, signature)) return json({ ok: false });
 
@@ -370,13 +375,14 @@ async function verifyOrder(request: Request, env: unknown) {
 
 /** Public Razorpay key plus order create/verify when Express is not deployed. */
 export async function publicPaymentResponse(request: Request, env: unknown): Promise<Response | null> {
+  const bound = await runtimeEnv(env);
   const pathname = new URL(request.url).pathname;
   if (pathname === "/api/razorpay/key" && request.method === "GET") {
-    return json({ keyId: publicKeyId(env) });
+    return json({ keyId: publicKeyId(bound) });
   }
   if (pathname === "/api/razorpay/order" && request.method === "POST") {
     try {
-      return await createOrder(request, env);
+      return await createOrder(request, bound);
     } catch (error) {
       const status = typeof error === "object" && error && "status" in error ? Number(error.status) || 500 : 500;
       const message = error instanceof Error ? error.message : "Could not create Razorpay order";
@@ -386,7 +392,7 @@ export async function publicPaymentResponse(request: Request, env: unknown): Pro
   }
   if (pathname === "/api/razorpay/verify" && request.method === "POST") {
     try {
-      return await verifyOrder(request, env);
+      return await verifyOrder(request, bound);
     } catch (error) {
       const message = error instanceof Error ? error.message : "Verification failed";
       console.error("[worker-payments]", message);

@@ -1,4 +1,5 @@
 import { publicSupabaseFromEnv } from "./worker-catalog";
+import { runtimeEnv } from "./worker-env";
 
 type PublicSupabase = { url: string; key: string };
 type AdminUser = { id: string; email: string | null };
@@ -353,17 +354,6 @@ function ordersCsv(orders: OrderRow[]) {
   ];
   const lines = orders.map((order) => header.map((key) => csvEscape(order[key])).join(","));
   return [header.join(","), ...lines].join("\n");
-}
-
-async function runtimeEnv(fallback: unknown): Promise<unknown> {
-  if (fallback && typeof fallback === "object") return fallback;
-  try {
-    const mod = await import(/* @vite-ignore */ "cloudflare:workers");
-    if (mod && typeof mod === "object" && "env" in mod) return mod.env;
-  } catch {
-    // Local dev has no Workers binding. Public Vite variables are the fallback.
-  }
-  return fallback;
 }
 
 /** Admin JSON for the live worker. Uses the signed-in admin token and Supabase row security. */
