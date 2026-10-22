@@ -355,12 +355,23 @@ function ordersCsv(orders: OrderRow[]) {
   return [header.join(","), ...lines].join("\n");
 }
 
+async function runtimeEnv(fallback: unknown): Promise<unknown> {
+  if (fallback && typeof fallback === "object") return fallback;
+  try {
+    const mod = await import(/* @vite-ignore */ "cloudflare:workers");
+    if (mod && typeof mod === "object" && "env" in mod) return mod.env;
+  } catch {
+    // Local dev has no Workers binding. Public Vite variables are the fallback.
+  }
+  return fallback;
+}
+
 /** Admin JSON for the live worker. Uses the signed-in admin token and Supabase row security. */
 export async function publicAdminResponse(request: Request, env: unknown): Promise<Response | null> {
   const url = new URL(request.url);
   if (!url.pathname.startsWith("/api/admin/")) return null;
 
-  const auth = await requireAdmin(request, env);
+  const auth = await requireAdmin(request, await runtimeEnv(env));
   if (auth instanceof Response) return auth;
   const { config, token, user } = auth;
   const method = request.method;
