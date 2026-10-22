@@ -1,25 +1,12 @@
 import { publicSupabaseFromEnv, worldwideShippingQuote } from "./worker-catalog";
-import { runtimeEnv } from "./worker-env";
+import { readBinding, runtimeEnv } from "./worker-env";
 
 const COD_ADVANCE_PAISE = 10000;
 
 const BAKED_KEY_ID = "__BAKED_RAZORPAY_KEY_ID__";
 
 function readEnvValue(env: unknown, name: string) {
-  const sources: unknown[] = [];
-  if (env && typeof env === "object") {
-    const record = env as Record<string, unknown>;
-    sources.push(record);
-    const nested = record["cloudflare"];
-    if (nested && typeof nested === "object") sources.push((nested as { env?: unknown }).env);
-    if (record["env"] && typeof record["env"] === "object") sources.push(record["env"]);
-  }
-  for (const source of sources) {
-    if (!source || typeof source !== "object") continue;
-    const value = (source as Record<string, unknown>)[name];
-    if (typeof value === "string" && value.trim()) return value.trim();
-  }
-  return "";
+  return readBinding(env, name);
 }
 
 function baked(value: string) {
