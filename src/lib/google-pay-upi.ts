@@ -3,7 +3,7 @@
  * Uses Google Tez Payment Request API on supported Android Chrome, with UPI deep-link fallback.
  *
  * Set your merchant UPI ID in .env:
- *   VITE_GPAY_UPI_ID=9631727009@okbizaxis
+ *   VITE_GPAY_UPI_ID=merchant@okbizaxis
  *
  * Do not put personal names on the website UI. UPI apps may still show
  * the name registered on the UPI account inside Google Pay / PhonePe.

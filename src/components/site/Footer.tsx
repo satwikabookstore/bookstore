@@ -22,8 +22,6 @@ export function Footer() {
             </p>
             <p>
               <a href={`mailto:${business.email}`} className="underline">{business.email}</a>
-              <br />
-              <a href={`tel:${business.phoneTel}`} className="underline">{business.phoneDisplay}</a>
             </p>
           </address>
         </div>

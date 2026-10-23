@@ -35,8 +35,6 @@ function Contact() {
         </p>
         <p>
           Email <a className="underline" href={`mailto:${business.email}`}>{business.email}</a>
-          <br />
-          Phone <a className="underline" href={`tel:${business.phoneTel}`}>{business.phoneDisplay}</a>
         </p>
       </address>
       <form className="space-y-3" onSubmit={(e) => {

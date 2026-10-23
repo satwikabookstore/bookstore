@@ -15,7 +15,7 @@ export const Route = createFileRoute("/refund")({
         <p className="text-sm text-muted-foreground">Last updated: 22 October 2026.</p>
         <p>
           Snacelace sells jewelry. This policy explains how you can cancel an order and when a refund is issued.
-          Questions can be sent to <a href={`mailto:${business.email}`}>{business.email}</a> or {business.phoneDisplay}.
+          Questions can be sent to <a href={`mailto:${business.email}`}>{business.email}</a>.
         </p>
         <h2>Cancellation</h2>
         <p>
@@ -45,8 +45,7 @@ export const Route = createFileRoute("/refund")({
         </ul>
         <h2>Contact</h2>
         <p>
-          {businessAddress}. Email <a href={`mailto:${business.email}`}>{business.email}</a>. Phone{" "}
-          <a href={`tel:${business.phoneTel}`}>{business.phoneDisplay}</a>.
+          {businessAddress}. Email <a href={`mailto:${business.email}`}>{business.email}</a>.
         </p>
       </Prose>
     </>

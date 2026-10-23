@@ -1,8 +1,6 @@
 export const business = {
   legalName: "Snacelace Jewelry Ltd.",
   email: "support@snacelace.com",
-  phoneDisplay: "+91 96317 27009",
-  phoneTel: "+919631727009",
   addressLines: [
     "No. 814, 16th Main Rd",
     "Near MICO Layout",

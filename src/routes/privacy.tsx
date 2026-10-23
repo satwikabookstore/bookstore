@@ -14,7 +14,7 @@ export const Route = createFileRoute("/privacy")({
         <h2>How we use it</h2><ul><li>To fulfil and deliver your orders</li><li>To send order updates</li><li>To send marketing emails, only if you opt in</li></ul>
         <h2>Cookies</h2><p>We use essential cookies to run the store, and optional analytics cookies only with your consent.</p>
         <h2>Your rights</h2><p>You can request access to, correction of, or deletion of your data by emailing {business.email}.</p>
-        <h2>Contact</h2><p>{businessAddress}. Email <a href={`mailto:${business.email}`}>{business.email}</a>. Phone <a href={`tel:${business.phoneTel}`}>{business.phoneDisplay}</a>.</p>
+        <h2>Contact</h2><p>{businessAddress}. Email <a href={`mailto:${business.email}`}>{business.email}</a>.</p>
       </Prose>
     </>
   ),
