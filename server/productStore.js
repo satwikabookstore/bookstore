@@ -58,19 +58,12 @@ export function normalizeProduct(row) {
   const styles = Array.isArray(row.styles) ? row.styles : ["Classic"];
   const lengths = Array.isArray(row.lengths) ? row.lengths : ['18"'];
 
-  const priceUsd =
-    Number(row.price_usd) ||
-    DEFAULT_USD[row.slug] ||
-    Math.round((Number(row.price_paise) / 100 / INR_PER_USD) * 100) / 100 ||
-    0;
-
-  // Prefer explicit paise; otherwise derive from USD list price.
-  // Old seed stored ₹129 as 12900 paise (≈ $1.50) — treat that as wrong and rebuild from USD.
-  let pricePaise = Number(row.price_paise) || 0;
-  const looksLikeUsdCentsAsPaise = priceUsd > 0 && pricePaise > 0 && pricePaise <= priceUsd * 150;
-  if (!pricePaise || looksLikeUsdCentsAsPaise) {
-    pricePaise = Math.round(priceUsd * INR_PER_USD * 100);
-  }
+  const storedPaise = Number(row.price_paise);
+  const hasStoredPaise = Number.isFinite(storedPaise) && storedPaise >= 0 && row.price_paise != null;
+  const pricePaise = hasStoredPaise
+    ? Math.round(storedPaise)
+    : Math.round((DEFAULT_USD[row.slug] || 0) * INR_PER_USD * 100);
+  const priceUsd = pricePaise / 100 / INR_PER_USD;
 
   return {
     id: row.id,
@@ -273,6 +266,7 @@ export async function updateProduct(id, patch) {
   if (updates.height != null) updates.height = Math.max(0.1, Number(updates.height));
 
   if (hasSupabase()) {
+    console.log("[admin/products] supabase payload", { id, ...updates });
     const sb = getServiceClient();
     const { data, error } = await sb.from("products").update(updates).eq("id", id).select("*").single();
     if (error) throw Object.assign(new Error(error.message), { status: 400 });

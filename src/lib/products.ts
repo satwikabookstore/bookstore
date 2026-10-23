@@ -89,27 +89,6 @@ const LOCAL_ENRICH: Record<
       "Adjustable gold extender for a custom fit",
       "Statement omega silhouette with true scale texture",
     ],
-    reviews: [
-      {
-        id: "r-snake-1",
-        name: "Maya R.",
-        rating: 5,
-        title: "Looks unreal in motion",
-        body: "The scale texture catches light differently all day. Waterproof claim is real — wore it swimming.",
-        date: "2026-10-12",
-        verified: true,
-        photo: snakelaceHero,
-      },
-      {
-        id: "r-snake-2",
-        name: "Aisha K.",
-        rating: 5,
-        title: "Instant compliments",
-        body: "Heavier than a thin chain in the best way. The extender makes layering easy.",
-        date: "2026-10-08",
-        verified: true,
-      },
-    ],
   },
   // One coherent shot per SKU (do not mix unrelated jewelry photos in one gallery).
   // Only Snakelace has a real multi-angle set above.
@@ -118,61 +97,50 @@ const LOCAL_ENRICH: Record<
     images: [p1],
     rating: 4.8,
     benefits: baseBenefits,
-    reviews: [],
   },
   "herringbone-silver": {
     priceUsd: 69,
     images: [p3],
     rating: 4.7,
     benefits: baseBenefits,
-    reviews: [],
   },
   "twin-coil-layered": {
     priceUsd: 99,
     images: [p2],
     rating: 4.9,
     benefits: baseBenefits,
-    reviews: [],
   },
   "cobra-choker": {
     priceUsd: 119,
     images: [p5],
     rating: 4.8,
     benefits: baseBenefits,
-    reviews: [],
   },
   "ouroboros-medallion": {
     priceUsd: 109,
     images: [p4],
     rating: 4.9,
     benefits: baseBenefits,
-    reviews: [],
   },
   "serpent-lariat": {
     priceUsd: 79,
     images: [p6],
     rating: 4.7,
     benefits: baseBenefits,
-    reviews: [],
   },
 };
 
-/** Map API row → Product used by UI (restores original photos/prices when DB has no image). */
+/** Map API row → Product used by UI. Photos fall back to local files; the price is the database rupee amount. */
 export function mapApiProduct(raw: Record<string, unknown>): Product {
   const slug = String(raw.slug ?? "");
   const enrich = LOCAL_ENRICH[slug];
 
-  const priceUsd =
-    typeof raw.price_usd === "number"
-      ? raw.price_usd
-      : typeof raw.priceUsd === "number"
-        ? raw.priceUsd
-        : enrich?.priceUsd ??
-          Math.round((Number(raw.price_paise ?? 0) / 100 / INR_PER_USD) * 100) / 100;
-
-  const pricePaise =
-    Number(raw.price_paise ?? raw.amountInrPaise) ||
-    Math.round(priceUsd * INR_PER_USD * 100);
+  const storedPaise = Number(raw.price_paise ?? raw.amountInrPaise);
+  const hasDatabasePrice = Number.isFinite(storedPaise) && storedPaise >= 0 && (raw.price_paise != null || raw.amountInrPaise != null);
+  const pricePaise = hasDatabasePrice
+    ? Math.round(storedPaise)
+    : Math.round((enrich?.priceUsd ?? 0) * INR_PER_USD * 100);
+  const priceUsd = pricePaise / 100 / INR_PER_USD;
 
   const imageUrl = (raw.image_url as string | null) || null;
   const apiImages = Array.isArray(raw.images) ? (raw.images as string[]) : [];
@@ -201,9 +169,7 @@ export function mapApiProduct(raw: Record<string, unknown>): Product {
     videos: enrich?.videos,
     highlight: Boolean(raw.highlight ?? enrich?.highlight),
     rating: Number(raw.rating ?? enrich?.rating ?? 5),
-    reviews: (raw.reviews as Review[])?.length
-      ? (raw.reviews as Review[])
-      : enrich?.reviews ?? [],
+    reviews: [],
     benefits: (raw.benefits as string[])?.length
       ? (raw.benefits as string[])
       : enrich?.benefits ?? baseBenefits,

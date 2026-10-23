@@ -95,7 +95,7 @@ export async function loadPublicReviews(): Promise<{
 }
 
 export async function fetchCatalogProducts(): Promise<Product[]> {
-  const res = await fetch(apiUrl("/api/products"));
+  const res = await fetch(apiUrl("/api/products"), { cache: "no-store" });
   const data = await readJson(res);
   if (!res.ok) throw new Error(String(data["error"] || "Failed to load products"));
   const rows = Array.isArray(data["products"]) ? data["products"] : [];

@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import {
@@ -19,6 +20,7 @@ import {
   updateAdminProduct,
   uploadProductImage,
 } from "@/lib/admin-api";
+import { useCatalog } from "@/lib/catalog";
 import { mapApiProduct, PLACEHOLDER_IMAGE } from "@/lib/products";
 
 export const Route = createFileRoute("/admin/products")({
@@ -59,6 +61,8 @@ const emptyForm = {
 };
 
 function AdminProducts() {
+  const queryClient = useQueryClient();
+  const { refresh } = useCatalog();
   const [rows, setRows] = useState<ProductRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [form, setForm] = useState(emptyForm);
@@ -139,6 +143,8 @@ function AdminProducts() {
         await createAdminProduct(body);
         toast.success("Product created");
       }
+      await queryClient.invalidateQueries({ queryKey: ["products"] });
+      await refresh();
       resetForm();
       await load();
     } catch (err) {

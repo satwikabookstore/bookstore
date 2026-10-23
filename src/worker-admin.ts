@@ -446,6 +446,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     const input = await readBody(request);
     const row = productRow(input, true);
     if (!String(row.name || "").trim()) return json({ ok: false, error: "name is required" }, 400);
+    console.log("[admin/products] supabase payload", row);
     const result = await rest(config, token, "products?select=*", {
       method: "POST",
       headers: { Prefer: "return=representation" },
@@ -465,6 +466,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     const id = productMatch[1];
     if (method === "PATCH") {
       const row = productRow(await readBody(request), false);
+      console.log("[admin/products] supabase payload", { id, ...row });
       const result = await rest(config, token, `products?id=eq.${id}&select=*`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
