@@ -16,7 +16,7 @@ export function Header() {
   return (
     <header className="sticky top-0 z-40 border-b bg-white/95 shadow-[0_6px_30px_-24px_rgba(59,24,6,.6)] backdrop-blur-xl">
       <div className="bg-primary py-2 text-center text-xs font-semibold text-primary-foreground">
-        Free delivery above ₹999 <span className="mx-2 opacity-40">•</span> Secure payments <span className="mx-2 opacity-40">•</span> Books delivered across India
+        Free delivery on all orders <span className="mx-2 opacity-40">•</span> Secure payments <span className="mx-2 opacity-40">•</span> Books delivered across India
       </div>
 
       <div className="mx-auto flex h-[4.6rem] max-w-7xl items-center gap-3 px-4 lg:gap-7 lg:px-8">

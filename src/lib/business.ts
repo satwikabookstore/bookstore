@@ -1,7 +1,7 @@
 export const business = {
   legalName: "Satwika Book Store",
   email: "support@satwikabookstore.com",
-  phone: "+91 98765 43210",
+  phone: "+91 73873 60311",
   addressLines: [
     "Book Market Road",
     "Pune, Maharashtra 411001",
