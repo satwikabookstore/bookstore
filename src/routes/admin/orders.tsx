@@ -71,6 +71,12 @@ const ORDER_STATUSES = [
   "cancelled",
 ] as const;
 
+/** Same number the customer sees on their confirmation and on the track page. */
+function orderNumberOf(o: { id: string; order_number?: string | null; address?: { order_number?: string } | null }) {
+  const n = o.order_number || o.address?.order_number;
+  return String(n || `SN-${o.id.replace(/-/g, "").slice(0, 6)}`).toUpperCase();
+}
+
 function statusBadgeClass(status: string) {
   switch (status) {
     case "delivered":
@@ -232,7 +238,7 @@ function AdminOrders() {
                 className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
                 onClick={() => setSelected(o)}
               >
-                <td className="p-3 font-mono text-xs">{o.id.slice(0, 8)}…</td>
+                <td className="p-3 font-mono text-xs font-semibold">{orderNumberOf(o)}</td>
                 <td className="p-3">{new Date(o.created_at).toLocaleString()}</td>
                 <td className="p-3">{o.customer_name}</td>
                 <td className="p-3">{o.phone}</td>
@@ -271,7 +277,7 @@ function AdminOrders() {
                 <SheetTitle>Order detail</SheetTitle>
               </SheetHeader>
               <div className="mt-6 space-y-4 text-sm">
-                <p className="font-mono text-xs text-muted-foreground">{selected.id}</p>
+                <p className="font-mono text-sm font-semibold">{orderNumberOf(selected)}</p>
                 <div>
                   <p className="font-medium">{selected.customer_name}</p>
                   <p>{selected.phone}</p>
@@ -388,11 +394,16 @@ function AdminOrders() {
                       type="button"
                       variant="ink"
                       size="sm"
-                      onClick={() => void saveStatus(selected.id, {
-                        courier: selected.courier || null,
-                        tracking_number: selected.tracking_number || selected.awb || null,
-                        tracking_url: selected.tracking_url || null,
-                      })}
+                      onClick={() => {
+                        const hasTracking = Boolean(selected.tracking_number || selected.awb || selected.tracking_url);
+                        const promote = hasTracking && ["new", "packed"].includes(selected.order_status || "new");
+                        void saveStatus(selected.id, {
+                          courier: selected.courier || null,
+                          tracking_number: selected.tracking_number || selected.awb || null,
+                          tracking_url: selected.tracking_url || null,
+                          ...(promote ? { order_status: "shipped" } : {}),
+                        });
+                      }}
                     >
                       Save tracking details
                     </Button>

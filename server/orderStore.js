@@ -238,6 +238,46 @@ function orderNumberMatches(o, num) {
 }
 
 /** Customer track — order number (or UUID / AWB) + phone. Email still accepted as fallback. */
+/**
+ * Orders placed with this phone number (paid ones only), newest first.
+ * Returns only non-sensitive summary fields: no name, address or email.
+ */
+export async function listOrdersByPhone(phone) {
+  const ph = normalizePhone(phone);
+  if (ph.length < 10) return [];
+
+  let rows;
+  if (hasSupabase()) {
+    const sb = getServiceClient();
+    const { data, error } = await sb
+      .from("orders")
+      .select("*, order_items(*)")
+      .ilike("phone", `%${ph.slice(-4)}`)
+      .order("created_at", { ascending: false })
+      .limit(200);
+    if (error) throw Object.assign(new Error(error.message), { status: 500 });
+    rows = data || [];
+  } else {
+    rows = readLocal();
+  }
+
+  return rows
+    .filter((o) => normalizePhone(o.phone) === ph)
+    .filter((o) => !["pending", "failed"].includes(String(o.payment_status || "")))
+    .slice(0, 25)
+    .map((o) => ({
+      orderNumber: publicOrderNumber(o),
+      created_at: o.created_at,
+      total_paise: o.total_paise ?? null,
+      order_status: o.order_status || "new",
+      items: (o.order_items || o.items || [])
+        .map((i) => i.name_snapshot || i.name)
+        .filter(Boolean)
+        .slice(0, 3),
+      shipped: Boolean(o.courier || o.tracking_number || o.awb || o.tracking_url),
+    }));
+}
+
 export async function trackOrder({ orderNumber, phone, email }) {
   const num = String(orderNumber || "").trim().toUpperCase();
   const ph = normalizePhone(phone);
@@ -794,6 +834,15 @@ export async function updateOrderAdmin(id, patch) {
   const updates = {};
   for (const k of allowed) {
     if (patch[k] !== undefined) updates[k] = patch[k];
+  }
+  for (const k of ["courier", "tracking_number", "tracking_url"]) {
+    if (updates[k] !== undefined) {
+      const v = String(updates[k] ?? "").trim().slice(0, k === "tracking_url" ? 500 : 120);
+      updates[k] = v || null;
+    }
+  }
+  if (updates.tracking_url && !/^https?:\/\/\S+$/i.test(updates.tracking_url)) {
+    throw Object.assign(new Error("Tracking link must start with http:// or https://"), { status: 400 });
   }
   if (updates.order_status) {
     const ok = [

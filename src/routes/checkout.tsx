@@ -11,7 +11,6 @@ import { FALLBACK_RATES, formatInrPaise, useCurrency } from "@/lib/currency";
 import { detectIsIndia, isIndiaCountryName } from "@/lib/india";
 import { apiUrl } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
-import { FREE_SHIPPING_USD } from "@/lib/products";
 import { hasRazorpayKey, loadRazorpayKey, openRazorpayCheckout } from "@/lib/razorpay-checkout";
 
 export const Route = createFileRoute("/checkout")({
@@ -46,8 +45,8 @@ function paiseToUsd(paise: number) {
 
 /** Used when the rates API is unreachable. ₹800, or free over the store threshold. */
 function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
-  const free = subtotalUsd >= FREE_SHIPPING_USD;
-  const shippingPaise = free ? 0 : 80000;
+  const free = true;
+  const shippingPaise = 0;
   const subtotalPaise = Math.round(subtotalUsd * FALLBACK_RATES.INR * 100);
   const orderTotal = subtotalPaise + shippingPaise;
   return {
@@ -61,7 +60,7 @@ function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
     prepaid: true,
     cod: false,
     charge_known: true,
-    free_shipping_threshold_paise: Math.round(FREE_SHIPPING_USD * FALLBACK_RATES.INR * 100),
+    free_shipping_threshold_paise: 0,
   };
 }
 
@@ -122,7 +121,7 @@ function Checkout() {
 
   const showIndiaCheckout = isIndia || isIndiaCountryName(form.country);
 
-  const shippingUsdFallback = subtotalUsd >= FREE_SHIPPING_USD ? 0 : 8;
+  const shippingUsdFallback = 0;
   const shippingPaise = showIndiaCheckout
     ? quote?.shipping_charge_paise ?? null
     : Math.round(shippingUsdFallback * FALLBACK_RATES.INR * 100);

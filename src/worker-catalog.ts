@@ -70,9 +70,8 @@ function joinedProduct(value: unknown) {
 }
 
 const INR_PER_USD = 83.5;
-const FREE_SHIPPING_USD = 75;
 /** Flat manual shipping charge. ₹800. */
-const FALLBACK_SHIPPING_PAISE = 80000;
+const FALLBACK_SHIPPING_PAISE = 0;
 
 function paiseFromUsd(usd: number) {
   return Math.round(usd * INR_PER_USD * 100);
@@ -88,12 +87,11 @@ function cartLines(body: unknown): CartLine[] {
 
 /** Fixed/free estimate used while staff arrange shipments manually. */
 export function worldwideShippingQuote(subtotalPaise: number | null) {
-  const threshold = paiseFromUsd(FREE_SHIPPING_USD);
   const flat = FALLBACK_SHIPPING_PAISE;
   const known = subtotalPaise != null && Number.isFinite(subtotalPaise);
   const subtotal = known ? Math.max(0, Math.round(subtotalPaise)) : null;
-  const free = subtotal != null && subtotal >= threshold;
-  const shipping = subtotal == null ? flat : free ? 0 : flat;
+  const free = true;
+  const shipping = flat;
   const orderTotal = subtotal == null ? null : subtotal + shipping;
   return {
     ok: true,
@@ -107,7 +105,7 @@ export function worldwideShippingQuote(subtotalPaise: number | null) {
     shipping_charge_paise: shipping,
     charge_known: true,
     free_shipping: Boolean(free),
-    free_shipping_threshold_paise: threshold,
+    free_shipping_threshold_paise: null,
     ...(subtotal == null ? {} : { subtotal_paise: subtotal, order_total_paise: orderTotal }),
   };
 }

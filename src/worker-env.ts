@@ -18,9 +18,6 @@ export function runtimeEnv(): Record<string, string> {
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
-    "DELHIVERY_API_TOKEN",
-    "DELHIVERY_PICKUP_PINCODE",
-    "DELHIVERY_ENV",
   ];
   const env: Record<string, string> = {};
   for (const name of names) {

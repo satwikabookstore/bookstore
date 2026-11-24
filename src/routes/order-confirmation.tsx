@@ -44,7 +44,18 @@ function Confirmation() {
   useEffect(() => {
     if (!order) return;
     const raw = localStorage.getItem(`satwika-book-store-order-${order}`);
-    if (raw) setData(JSON.parse(raw) as StoredOrder);
+    if (raw) {
+      const stored = JSON.parse(raw) as StoredOrder;
+      setData(stored);
+      // Lets "Track order" open with this order already looked up.
+      if (stored.phone) {
+        try {
+          localStorage.setItem("satwika-book-store-last-order", JSON.stringify({ number: order, phone: stored.phone }));
+        } catch {
+          /* storage unavailable */
+        }
+      }
+    }
   }, [order]);
 
   const verified = data?.status === "paid_verified" || Boolean(data?.paymentId);

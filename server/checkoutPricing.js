@@ -2,8 +2,8 @@ import { evaluateCoupon } from "./coupons.js";
 import { computeCartFromDb } from "./productStore.js";
 import { getSettings } from "./settingsStore.js";
 
-const MANUAL_SHIPPING_PAISE = 80000;
-const DEFAULT_FREE_SHIPPING_THRESHOLD_PAISE = 99900;
+// Shipping is arranged manually by the store and is not charged at checkout.
+const MANUAL_SHIPPING_PAISE = 0;
 
 function isIndiaCountry(country) {
   const c = String(country || "").trim().toLowerCase();
@@ -74,13 +74,12 @@ async function pricedCart(body) {
     );
   }
 
-  const threshold = settings.free_shipping_threshold_paise ?? DEFAULT_FREE_SHIPPING_THRESHOLD_PAISE;
-  const freeShipping = totals.amountInrPaise >= threshold;
-  const shippingCharge = freeShipping ? 0 : MANUAL_SHIPPING_PAISE;
+  const threshold = null;
+  const freeShipping = true;
+  const shippingCharge = MANUAL_SHIPPING_PAISE;
   const quote = {
     ok: true,
     serviceable: true,
-    delhivery_serviceable: false,
     prepaid: true,
     cod: false,
     courier_name: "Manual fulfilment",

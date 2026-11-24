@@ -110,8 +110,12 @@ export function ProductCard({ product }: { product: Product }) {
   );
 }
 
+/** Shipping is not charged at checkout (the store ships manually), so the free-shipping progress bar is hidden. */
+const FREE_SHIPPING_ENABLED = true;
+
 export function FreeShippingBar({ subtotalUsd }: { subtotalUsd: number }) {
   const { format } = useCurrency();
+  if (FREE_SHIPPING_ENABLED) return null;
   const left = FREE_SHIPPING_USD - subtotalUsd;
   const pct = Math.min(100, (subtotalUsd / FREE_SHIPPING_USD) * 100);
   return (

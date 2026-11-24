@@ -17,6 +17,7 @@ import {
   markOrderPaidIdempotent,
   publicOrderNumber,
   trackOrder,
+  listOrdersByPhone,
 } from "./orderStore.js";
 import { adminRouter } from "./adminRoutes.js";
 import { hasSupabase } from "./supabase.js";
@@ -74,7 +75,9 @@ const app = express();
 app.use(
   cors({
     origin(origin, callback) {
-      if (!origin || allowedOrigins().includes(origin)) {
+      const isLocalDev =
+        process.env.NODE_ENV !== "production" && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(origin || "");
+      if (!origin || isLocalDev || allowedOrigins().includes(origin)) {
         callback(null, true);
         return;
       }
@@ -169,7 +172,7 @@ app.get("/health", (_req, res) => {
 app.get("/api/health", (_req, res) => {
   res.json({
     ok: true,
-    mode: "test/sandbox",
+    mode: String(process.env.RAZORPAY_KEY_ID || "").startsWith("rzp_live_") ? "live" : "test/sandbox",
     supabase: hasSupabase(),
     shipping: "manual",
   });
@@ -183,9 +186,9 @@ app.get("/api/shipping/rates", async (req, res) => {
   }
   try {
     const cartSubtotalPaise = Number(req.query.subtotal_paise) || 0;
-    const threshold = 99900;
-    const free = cartSubtotalPaise >= threshold;
-    const shipping = free ? 0 : 80000;
+    const threshold = null;
+    const free = true;
+    const shipping = 0;
     res.json({
       ok: true,
       serviceable: true,
@@ -353,6 +356,25 @@ app.post("/api/checkout/order", async (req, res) => {
     logSafe("checkout/order", err);
     const status = err.status || 500;
     res.status(status).json({ ok: false, error: err.message || "Failed to create order" });
+  }
+});
+
+/** Public: all paid orders for a phone number, so the customer can pick one to track. */
+app.post("/api/orders/by-phone", async (req, res) => {
+  try {
+    const ip = req.ip || req.socket?.remoteAddress || "unknown";
+    if (!rateLimit(`phone:${ip}`, 10, 60_000)) {
+      return res.status(429).json({ ok: false, error: "Too many attempts. Please try again in a minute." });
+    }
+    const digits = String(req.body?.phone ?? "").replace(/\D/g, "");
+    if (digits.length < 10) {
+      return res.status(400).json({ ok: false, error: "Enter a valid 10-digit phone number" });
+    }
+    const orders = await listOrdersByPhone(digits);
+    res.json({ ok: true, orders });
+  } catch (err) {
+    logSafe("orders/by-phone", err);
+    res.status(500).json({ ok: false, error: "Could not look up orders" });
   }
 });
 
