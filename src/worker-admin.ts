@@ -636,6 +636,15 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       for (const key of allowed) {
         if (input[key] !== undefined) updates[key] = input[key];
       }
+      for (const key of ["courier", "tracking_number", "tracking_url"]) {
+        if (updates[key] !== undefined) {
+          const value = String(updates[key] ?? "").trim().slice(0, key === "tracking_url" ? 500 : 120);
+          updates[key] = value || null;
+        }
+      }
+      if (updates["tracking_url"] && !/^https?:\/\/\S+$/i.test(String(updates["tracking_url"]))) {
+        return json({ ok: false, error: "Tracking link must start with http:// or https://" }, 400);
+      }
       const result = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },

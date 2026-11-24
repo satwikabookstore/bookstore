@@ -5,6 +5,7 @@ import { consumeLastCapturedError } from "./lib/error-capture";
 import { renderErrorPage } from "./lib/error-page";
 import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
+import { publicOrdersResponse } from "./worker-orders";
 import { runtimeEnv } from "./worker-env";
 
 // h3 swallows in-handler throws into a normal 500 Response with body
@@ -39,6 +40,8 @@ export default createServerEntry({
       const env = runtimeEnv();
       const admin = await publicAdminResponse(request, env);
       if (admin) return admin;
+      const orders = await publicOrdersResponse(request);
+      if (orders) return orders;
       const catalog = await publicCatalogResponse(request, env);
       if (catalog) return catalog;
       const response = await handler.fetch(request);
