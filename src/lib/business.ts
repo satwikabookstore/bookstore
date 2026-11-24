@@ -1,7 +1,7 @@
 export const business = {
   legalName: "Satwika Book Store",
   email: "satwikabookstore@gmail.com",
-  phone: "+91 73873 60311",
+  phone: "+91 75077 44923",
   /** WhatsApp number in international format, digits only. */
   whatsapp: "917507744923",
   addressLines: [
