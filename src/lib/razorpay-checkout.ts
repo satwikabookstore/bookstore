@@ -172,7 +172,7 @@ export async function openRazorpayCheckout(opts: {
       key,
       amount: order.amount,
       currency: order.currency,
-      name: "Snacelace",
+      name: "Satwika Book Store",
       description: order.payment_mode === "cod_advance" ? "Cash on Delivery advance" : "Secure checkout",
       order_id: order.id,
       prefill: {

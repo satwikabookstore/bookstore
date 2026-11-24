@@ -1,11 +1,13 @@
-# Razorpay + PayPal test checkout
+# Razorpay online checkout
+
+The customer checkout currently exposes Razorpay only, supporting cards, UPI, and net banking. Legacy PayPal integration notes below are retained for reference but PayPal is not offered in the storefront.
 
 Sandbox/test-only payment stack:
 
 - `server/` — Node.js + Express API on port **5000**
 - `client/` — React + Vite checkout on port **5173** (proxies `/api` → `http://localhost:5000`)
 
-> Assumption: this lives beside the main Snacelace TanStack app. Run the **client** Vite app for this checkout (not the storefront) while testing payments, or stop the storefront if it also wants port 5173.
+> Assumption: this lives beside the main Satwika Book Store TanStack app. Run the **client** Vite app for this checkout (not the storefront) while testing payments, or stop the storefront if it also wants port 5173.
 
 ## Setup
 

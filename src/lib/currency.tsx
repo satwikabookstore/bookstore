@@ -21,16 +21,24 @@ export function formatPrice(usd: number, currency: Currency, rates = FALLBACK_RA
   }).format(value);
 }
 
+export function formatInrPaise(paise: number) {
+  return new Intl.NumberFormat("en-IN", {
+    style: "currency",
+    currency: "INR",
+    maximumFractionDigits: 2,
+  }).format(Math.max(0, Math.round(Number(paise) || 0)) / 100);
+}
+
 interface Ctx {
   currency: Currency;
   setCurrency: (c: Currency) => void;
   format: (usd: number) => string;
 }
 const CurrencyContext = createContext<Ctx | null>(null);
-const KEY = "snacelace-currency";
+const KEY = "satwika-book-store-currency";
 
 export function CurrencyProvider({ children }: { children: ReactNode }) {
-  const [currency, setCurrencyState] = useState<Currency>("USD");
+  const [currency, setCurrencyState] = useState<Currency>("INR");
   useEffect(() => {
     const saved = localStorage.getItem(KEY) as Currency | null;
     if (saved && CURRENCIES.includes(saved)) setCurrencyState(saved);

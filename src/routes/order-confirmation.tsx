@@ -9,10 +9,10 @@ export const Route = createFileRoute("/order-confirmation")({
   validateSearch: z.object({ order: z.string().optional() }),
   head: () => ({
     meta: [
-      { title: "Order confirmed — Snacelace" },
-      { name: "description", content: "Thank you for your Snacelace order." },
-      { property: "og:title", content: "Order confirmed — Snacelace" },
-      { property: "og:description", content: "Thank you for your Snacelace order." },
+      { title: "Order confirmed — Satwika Book Store" },
+      { name: "description", content: "Thank you for your Satwika Book Store order." },
+      { property: "og:title", content: "Order confirmed — Satwika Book Store" },
+      { property: "og:description", content: "Thank you for your book order." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -43,7 +43,7 @@ function Confirmation() {
 
   useEffect(() => {
     if (!order) return;
-    const raw = localStorage.getItem(`snacelace-order-${order}`);
+    const raw = localStorage.getItem(`satwika-book-store-order-${order}`);
     if (raw) setData(JSON.parse(raw) as StoredOrder);
   }, [order]);
 

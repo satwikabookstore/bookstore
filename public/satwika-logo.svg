@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 760" role="img" aria-labelledby="title desc">
+  <title id="title">Satwika Book Store</title>
+  <desc id="desc">Dark brown SB monogram with a gold bookmark and open book above the Satwika Book Store name.</desc>
+  <g fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M454 345C382 250 318 232 258 237c-65 6-99 45-78 85 24 45 108 49 167 18 70-37 104-103 73-166-33-68-143-89-202-31-55 55-12 130 59 137" stroke="#3b1806" stroke-width="28"/>
+    <path d="M461 124h133c91 0 126 91 64 140-21 17-50 25-87 25h-110V124Zm0 165h128c99 0 142 105 70 158-24 18-55 27-94 27H461V289Z" stroke="#3b1806" stroke-width="28"/>
+    <path d="M457 466c-38-83-100-129-180-139 91 15 148 57 180 139Z" fill="#d99a27" stroke="#3b1806" stroke-width="9"/>
+    <path d="M460 466c38-83 100-129 180-139-91 15-148 57-180 139Z" fill="#d99a27" stroke="#3b1806" stroke-width="9"/>
+    <path d="M460 466c33-61 85-97 154-108-72 14-121 50-154 108Z" fill="#fff7e6" stroke="#d99a27" stroke-width="8"/>
+    <path d="M460 466c-33-61-85-97-154-108 72 14 121 50 154 108Z" fill="#fff7e6" stroke="#d99a27" stroke-width="8"/>
+    <path d="M565 126v104l23-17 23 17V126Z" fill="#d99a27" stroke="#d99a27" stroke-width="8"/>
+  </g>
+  <text x="450" y="610" text-anchor="middle" fill="#3b1806" font-family="Georgia, 'Times New Roman', serif" font-size="148" letter-spacing="-4">Satwika</text>
+  <path d="M80 657h230M590 657h230" stroke="#d99a27" stroke-width="8" stroke-linecap="round"/>
+  <text x="450" y="681" text-anchor="middle" fill="#3b1806" font-family="Arial, sans-serif" font-size="54" letter-spacing="14">BOOK STORE</text>
+  <path d="M355 714c38-9 70-3 95 19 25-22 57-28 95-19-39 1-70 13-95 35-25-22-56-34-95-35Z" fill="#d99a27"/>
+</svg>

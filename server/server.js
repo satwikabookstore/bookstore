@@ -10,13 +10,10 @@ import { confirmationCopy } from "./codPricing.js";
 import { prepareIndiaCheckout, previewIndiaCheckout } from "./checkoutPricing.js";
 import { getSettings, publicCodSettings } from "./settingsStore.js";
 import {
-  applyCarrierOutcome,
   attachRazorpayOrderId,
   createCheckoutOrder,
   expireAdvanceOrders,
   findByIdempotencyKey,
-  findOrderByAwb,
-  findOrderByShiprocketId,
   markOrderPaidIdempotent,
   publicOrderNumber,
   trackOrder,
@@ -24,15 +21,8 @@ import {
 import { adminRouter } from "./adminRoutes.js";
 import { hasSupabase } from "./supabase.js";
 import { listPublishedReviews, reviewStats } from "./reviewStore.js";
-import {
-  freeShippingThresholdPaise,
-  hasDelhivery,
-  mapDelhiveryStatus,
-  parseWebhookPayload,
-  verifyWebhookToken,
-} from "./delhivery.js";
-import { quoteShipping, refreshTracking, syncOpenShipments } from "./shippingService.js";
 import { evaluateCoupon } from "./coupons.js";
+import { listCategories } from "./categoryStore.js";
 
 const rateHits = new Map();
 function rateLimit(ip, limit = 20, windowMs = 60_000) {
@@ -181,29 +171,33 @@ app.get("/api/health", (_req, res) => {
     ok: true,
     mode: "test/sandbox",
     supabase: hasSupabase(),
-    delhivery: hasDelhivery(),
-    delhiveryEnv: process.env.DELHIVERY_ENV || "staging",
-    freeShippingThresholdPaise: freeShippingThresholdPaise(),
+    shipping: "manual",
   });
 });
 
-/** Public shipping quote — pincode serviceability and invoice charge. */
+/** Manual shipping estimate. No courier API is called. */
 app.get("/api/shipping/rates", async (req, res) => {
   const ip = req.ip || req.socket?.remoteAddress || "unknown";
   if (!rateLimit(ip)) {
     return res.status(429).json({ ok: false, serviceable: false, error: "Too many rate checks. Try again in a minute." });
   }
   try {
-    const pincode = String(req.query.pincode || "").trim();
-    const weight = Number(req.query.weight) || 0.2;
-    const weightGrams = weight < 20 ? Math.round(weight * 1000) : Math.round(weight);
     const cartSubtotalPaise = Number(req.query.subtotal_paise) || 0;
-    const quote = await quoteShipping({
-      pincode,
-      weightGrams,
-      cartSubtotalPaise,
+    const threshold = 99900;
+    const free = cartSubtotalPaise >= threshold;
+    const shipping = free ? 0 : 80000;
+    res.json({
+      ok: true,
+      serviceable: true,
+      prepaid: true,
+      cod: false,
+      courier_name: "Manual fulfilment",
+      etd: "Tracking is shared after dispatch",
+      shipping_charge_paise: shipping,
+      order_total_paise: cartSubtotalPaise + shipping,
+      free_shipping: free,
+      free_shipping_threshold_paise: threshold,
     });
-    res.json(quote);
   } catch (err) {
     console.error("[shipping/rates]", err.message || "failed");
     res.status(err.status || 500).json({
@@ -242,38 +236,8 @@ app.get("/api/settings/cod", async (_req, res) => {
   }
 });
 
-/** Delhivery tracking webhook — token checked, status update is idempotent. */
-app.post("/api/shipping/webhook", async (req, res) => {
-  try {
-    if (!verifyWebhookToken(req)) {
-      return res.status(401).json({ ok: false, error: "Invalid webhook token" });
-    }
-    const parsed = parseWebhookPayload(req.body);
-    const nextStatus = mapDelhiveryStatus(parsed.status, parsed.statusType);
-    if (!nextStatus) {
-      return res.json({ ok: true, ignored: true, reason: "unmapped status" });
-    }
-
-    let order = null;
-    if (parsed.awb) order = await findOrderByAwb(parsed.awb);
-    if (!order && parsed.orderId) order = await findOrderByShiprocketId(parsed.orderId);
-
-    if (!order) {
-      return res.json({ ok: true, ignored: true, reason: "order not found" });
-    }
-
-    const settings = await getSettings();
-    const result = await applyCarrierOutcome(order, nextStatus, { refundOnRto: settings.cod_refund_on_rto });
-    return res.json({
-      ok: true,
-      changed: result.changed,
-      order_id: order.id,
-      order_status: result.order.order_status,
-    });
-  } catch (err) {
-    console.error("[shipping/webhook]", err.message || "failed");
-    res.status(500).json({ ok: false, error: "Webhook processing failed" });
-  }
+app.post("/api/shipping/webhook", (_req, res) => {
+  res.status(410).json({ ok: false, error: "Automatic shipment integration is disabled; update tracking manually in admin." });
 });
 
 /** Public catalog — active products only (DB or local seed). */
@@ -294,6 +258,15 @@ app.get("/api/products", async (_req, res) => {
         priceUsd: p.priceUsd,
         stock: p.stock,
         category: p.category,
+        mrp_paise: p.mrp_paise,
+        author: p.author,
+        publisher: p.publisher,
+        isbn: p.isbn,
+        language: p.language,
+        pages: p.pages,
+        edition: p.edition,
+        format: p.format,
+        featured: p.featured,
         image_url: p.image_url,
         images: p.images,
         finishes: p.finishes,
@@ -313,6 +286,17 @@ app.get("/api/products", async (_req, res) => {
   } catch (err) {
     logSafe("products", err);
     res.status(500).json({ ok: false, error: "Failed to list products" });
+  }
+});
+
+/** Public book categories — active categories only. */
+app.get("/api/categories", async (_req, res) => {
+  try {
+    const categories = await listCategories({ includeInactive: false });
+    res.json({ ok: true, categories });
+  } catch (err) {
+    logSafe("categories", err);
+    res.status(500).json({ ok: false, error: "Failed to list categories" });
   }
 });
 
@@ -380,18 +364,8 @@ app.post("/api/orders/track", async (req, res) => {
     if (!order) {
       return res.json({ ok: false, found: false });
     }
-    let activities = [];
-    let etd = null;
-    if (order.awb) {
-      try {
-        const refreshed = await refreshTracking(order);
-        order = refreshed.order || order;
-        activities = refreshed.tracking?.activities || [];
-        etd = refreshed.tracking?.etd || null;
-      } catch (err) {
-        console.error("[orders/track] live status unavailable");
-      }
-    }
+    const activities = [];
+    const etd = null;
     res.json({
       ok: true,
       found: true,
@@ -461,7 +435,10 @@ app.post("/api/razorpay/order", async (req, res) => {
   }
   try {
     const body = req.body ?? {};
-    const requested = body.payment_mode === "cod_advance" ? "cod_advance" : "prepaid";
+    if (body.payment_mode && body.payment_mode !== "prepaid") {
+      return res.status(400).json({ ok: false, error: "Only prepaid online payment is available" });
+    }
+    const requested = "prepaid";
     const idem = String(req.get("Idempotency-Key") || body.idempotency_key || "").trim().slice(0, 80);
     if (idem) {
       const existing = await findByIdempotencyKey(idem);
@@ -685,14 +662,6 @@ app.use((err, _req, res, _next) => {
 app.listen(PORT, "0.0.0.0", () => {
   console.log(`API listening on port ${PORT}`);
   console.log(`Supabase: ${hasSupabase() ? "connected (service role)" : "local JSON fallback"}`);
-  if (hasDelhivery()) {
-    const syncMs = 30 * 60 * 1000;
-    setInterval(() => {
-      syncOpenShipments().catch((err) => {
-        console.error("[delhivery] sync failed", err?.message || "error");
-      });
-    }, syncMs);
-  }
   setInterval(() => {
     expireAdvanceOrders().catch((err) => {
       console.error("[cod] expire failed", err?.message || "error");

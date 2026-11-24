@@ -6,7 +6,7 @@ type AdminUser = { id: string; email: string | null };
 type OrderRow = Record<string, unknown>;
 
 const SETTING_DEFAULTS = {
-  cod_enabled: true,
+  cod_enabled: false,
   cod_advance_paise: 10000,
   cod_max_order_paise: null,
   free_shipping_threshold_paise: null,
@@ -194,6 +194,13 @@ function productRow(input: Record<string, unknown>, withSlug: boolean) {
     "description",
     "tagline",
     "category",
+    "author",
+    "publisher",
+    "isbn",
+    "language",
+    "edition",
+    "format",
+    "featured",
     "image_url",
     "finishes",
     "styles",
@@ -205,13 +212,38 @@ function productRow(input: Record<string, unknown>, withSlug: boolean) {
     if (input[key] !== undefined) row[key] = input[key];
   }
   if (input.price_paise !== undefined) row.price_paise = Math.max(0, Math.round(asNumber(input.price_paise)));
+  if (input.mrp_paise !== undefined) row.mrp_paise = Math.max(0, Math.round(asNumber(input.mrp_paise)));
   if (input.stock !== undefined) row.stock = Math.max(0, Math.round(asNumber(input.stock)));
+  if (input.pages !== undefined) row.pages = Math.max(0, Math.round(asNumber(input.pages)));
   if (input.weight_grams !== undefined) row.weight_grams = Math.max(1, Math.round(asNumber(input.weight_grams)));
   if (input.length !== undefined) row.length = Math.max(0.1, asNumber(input.length));
   if (input.breadth !== undefined) row.breadth = Math.max(0.1, asNumber(input.breadth));
   if (input.height !== undefined) row.height = Math.max(0.1, asNumber(input.height));
   if (withSlug && row.slug === undefined) row.slug = slugify(String(input.name || ""));
   if (withSlug && row.name !== undefined) row.name = String(row.name).trim();
+  return row;
+}
+
+function categorySlug(name: string) {
+  const slug = name
+    .toLowerCase()
+    .trim()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "")
+    .slice(0, 80);
+  return slug || `category-${Date.now()}`;
+}
+
+function categoryRow(input: Record<string, unknown>, withSlug: boolean) {
+  const row: Record<string, unknown> = {};
+  for (const key of ["name", "description", "active", "slug"] as const) {
+    if (input[key] !== undefined) row[key] = input[key];
+  }
+  if (input.sort_order !== undefined) row.sort_order = Math.max(0, Math.round(asNumber(input.sort_order)));
+  if (row.name !== undefined) row.name = String(row.name).trim();
+  if (row.description !== undefined) row.description = String(row.description).trim();
+  if (row.slug !== undefined) row.slug = categorySlug(String(row.slug));
+  if (withSlug && row.slug === undefined) row.slug = categorySlug(String(input.name || ""));
   return row;
 }
 
@@ -436,6 +468,64 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     return json({ ok: true, ...dashboardStats(orders.data as OrderRow[]) });
   }
 
+  if (path === "/api/admin/categories" && method === "GET") {
+    const result = await rest(config, token, "categories?select=*&order=sort_order.asc,name.asc");
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load categories") }, 502);
+    return json({ ok: true, categories: result.data });
+  }
+
+  if (path === "/api/admin/categories" && method === "POST") {
+    const row = categoryRow(await readBody(request), true);
+    if (!String(row.name || "").trim()) return json({ ok: false, error: "name is required" }, 400);
+    const result = await rest(config, token, "categories?select=*", {
+      method: "POST",
+      headers: { Prefer: "return=representation" },
+      body: JSON.stringify(row),
+    });
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not create category") }, 400);
+    return json({ ok: true, category: Array.isArray(result.data) ? result.data[0] : result.data }, 201);
+  }
+
+  const categoryMatch = path.match(/^\/api\/admin\/categories\/([^/]+)$/);
+  const categoryId = categoryMatch?.[1];
+  if (categoryId && isUuid(categoryId)) {
+    const id = categoryId;
+    if (method === "PATCH") {
+      const row = categoryRow(await readBody(request), false);
+      const result = await rest(config, token, `categories?id=eq.${id}&select=*`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify(row),
+      });
+      if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not update category") }, 400);
+      const category = Array.isArray(result.data) ? result.data[0] : null;
+      if (!category) return json({ ok: false, error: "Category not found" }, 404);
+      return json({ ok: true, category });
+    }
+    if (method === "DELETE") {
+      const categoryResult = await rest(config, token, `categories?id=eq.${id}&select=slug`);
+      if (!categoryResult.ok) return json({ ok: false, error: errorMessage(categoryResult.data, "Could not load category") }, 502);
+      const category = Array.isArray(categoryResult.data)
+        ? (categoryResult.data[0] as Record<string, unknown> | undefined)
+        : null;
+      if (!category) return json({ ok: false, error: "Category not found" }, 404);
+      const used = await rest(config, token, `products?category=eq.${encodeURIComponent(String(category.slug))}&select=id&limit=1`);
+      if (!used.ok) return json({ ok: false, error: errorMessage(used.data, "Could not check books") }, 502);
+      if (Array.isArray(used.data) && used.data.length > 0) {
+        const result = await rest(config, token, `categories?id=eq.${id}&select=*`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ active: false }),
+        });
+        if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not deactivate category") }, 400);
+        return json({ ok: true, deleted: false, soft: true, category: Array.isArray(result.data) ? result.data[0] : null });
+      }
+      const result = await rest(config, token, `categories?id=eq.${id}`, { method: "DELETE" });
+      if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not delete category") }, 400);
+      return json({ ok: true, deleted: true, soft: false });
+    }
+  }
+
   if (path === "/api/admin/products" && method === "GET") {
     const result = await rest(config, token, "products?select=*&order=created_at.desc");
     if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load products") }, 502);
@@ -462,8 +552,9 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   }
 
   const productMatch = path.match(/^\/api\/admin\/products\/([^/]+)$/);
-  if (productMatch && isUuid(productMatch[1])) {
-    const id = productMatch[1];
+  const productId = productMatch?.[1];
+  if (productId && isUuid(productId)) {
+    const id = productId;
     if (method === "PATCH") {
       const row = productRow(await readBody(request), false);
       console.log("[admin/products] supabase payload", { id, ...row });
@@ -513,8 +604,9 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   }
 
   const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(ship|cod-remit|refund-advance))?$/);
-  if (orderAction && isUuid(orderAction[1])) {
-    const id = orderAction[1];
+  const orderId = orderAction?.[1];
+  if (orderId && isUuid(orderId)) {
+    const id = orderId;
     const action = orderAction[2];
     if (!action && method === "GET") {
       const result = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);
@@ -570,8 +662,8 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     }
     if ((action === "ship" || action === "refund-advance") && method === "POST") {
       return json(
-        { ok: false, error: "Shipping and refunds still run on the Express API, which is not connected to this site." },
-        501,
+        { ok: false, error: action === "ship" ? "Automatic shipment integration is disabled; update tracking manually." : "Refund action is unavailable." },
+        action === "ship" ? 410 : 501,
       );
     }
   }
@@ -680,8 +772,9 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   }
 
   const reviewMatch = path.match(/^\/api\/admin\/reviews\/([^/]+)$/);
-  if (reviewMatch && isUuid(reviewMatch[1])) {
-    const id = reviewMatch[1];
+  const reviewId = reviewMatch?.[1];
+  if (reviewId && isUuid(reviewId)) {
+    const id = reviewId;
     if (method === "PATCH") {
       const existing = await rest(config, token, `reviews?id=eq.${id}&select=*`);
       const current = existing.ok && Array.isArray(existing.data) ? existing.data[0] : null;

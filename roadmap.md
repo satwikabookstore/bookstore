@@ -1,4 +1,4 @@
-# Snacelace roadmap
+# Satwika Book Store roadmap
 
 - [x] 1. Design, all pages, 6 sample necklaces (cart/checkout run locally in test mode)
 - [x] 2. Backend tables + protected admin dashboard (Supabase migration + `/admin`) — review moderation still open

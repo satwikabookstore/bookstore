@@ -1,4 +1,4 @@
-const methods = ["Razorpay", "Cards", "UPI", "Netbanking", "PayPal"];
+const methods = ["Razorpay", "Cards", "UPI", "Netbanking"];
 
 export function PaymentIcons() {
   return (

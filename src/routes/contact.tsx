@@ -8,7 +8,7 @@ import { business } from "@/lib/business";
 import { staticHead } from "@/lib/static-head";
 
 export const Route = createFileRoute("/contact")({
-  head: staticHead("Contact", "Get in touch with the Snacelace team — we reply within one business day."),
+  head: staticHead("Contact", "Get help choosing a book or with an existing Satwika Book Store order."),
   component: Contact,
 });
 
@@ -22,7 +22,7 @@ function Contact() {
   const [f, setF] = useState({ name: "", email: "", message: "" });
   return (
     <div className="mx-auto max-w-xl px-4">
-      <PageHeader title="Contact us">We reply within one business day.<br />Use the form below · Mon–Fri, 9am–5pm</PageHeader>
+      <PageHeader eyebrow="We are here to help" title="Contact us">Questions about a title, edition or order? We normally reply within one business day.</PageHeader>
       <address className="mb-8 space-y-3 text-sm not-italic text-muted-foreground">
         <p>
           {business.legalName}<br />
@@ -36,6 +36,7 @@ function Contact() {
         <p>
           Email <a className="underline" href={`mailto:${business.email}`}>{business.email}</a>
         </p>
+        <p>Phone <a className="underline" href={`tel:${business.phone.replace(/\s/g, "")}`}>{business.phone}</a></p>
       </address>
       <form className="space-y-3" onSubmit={(e) => {
         e.preventDefault();
@@ -44,9 +45,9 @@ function Contact() {
         toast.success("Message sent — we'll be in touch soon.");
         setF({ name: "", email: "", message: "" });
       }}>
-        <input maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Name" className="h-12 w-full border bg-card px-4 text-sm" />
-        <input type="email" maxLength={255} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="Email" className="h-12 w-full border bg-card px-4 text-sm" />
-        <textarea maxLength={1000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder="How can we help?" className="min-h-36 w-full border bg-card p-4 text-sm" />
+        <input maxLength={100} value={f.name} onChange={(e) => setF({ ...f, name: e.target.value })} placeholder="Name" className="h-12 w-full rounded-xl border bg-card px-4 text-sm" />
+        <input type="email" maxLength={255} value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} placeholder="Email" className="h-12 w-full rounded-xl border bg-card px-4 text-sm" />
+        <textarea maxLength={1000} value={f.message} onChange={(e) => setF({ ...f, message: e.target.value })} placeholder="How can we help?" className="min-h-36 w-full rounded-xl border bg-card p-4 text-sm" />
         <Button variant="ink" size="lg" className="w-full" type="submit">Send message</Button>
       </form>
     </div>

@@ -2,7 +2,6 @@ import { evaluateCoupon } from "./lib/coupons";
 import { publicSupabaseFromEnv, quoteShippingRates } from "./worker-catalog";
 import { readBinding, runtimeEnv } from "./worker-env";
 
-const COD_ADVANCE_PAISE = 10000;
 
 const BAKED_KEY_ID = "__BAKED_RAZORPAY_KEY_ID__";
 
@@ -60,7 +59,7 @@ async function priceCart(body: unknown, env: unknown) {
   const cart = body && typeof body === "object" && Array.isArray((body as { cart?: unknown }).cart)
     ? ((body as { cart: { productId?: unknown; qty?: unknown }[] }).cart)
     : [];
-  if (cart.length === 0) throw Object.assign(new Error("Your bag is empty"), { status: 400 });
+  if (cart.length === 0) throw Object.assign(new Error("Your cart is empty"), { status: 400 });
 
   const response = await fetch(
     `${config.url}/rest/v1/products?select=id,slug,name,price_paise&active=eq.true`,
@@ -72,7 +71,7 @@ async function priceCart(body: unknown, env: unknown) {
       },
     },
   );
-  if (!response.ok) throw Object.assign(new Error("Could not price the bag"), { status: 502 });
+  if (!response.ok) throw Object.assign(new Error("Could not price the cart"), { status: 502 });
   const products = (await response.json()) as Record<string, unknown>[];
   const bySlug = new Map(products.map((product) => [String(product["slug"] || ""), product]));
 
@@ -82,7 +81,7 @@ async function priceCart(body: unknown, env: unknown) {
     const product = bySlug.get(slug);
     const price = Number(product?.["price_paise"]);
     if (!product || !Number.isFinite(price)) {
-      throw Object.assign(new Error("A product in the bag is no longer available"), { status: 400 });
+      throw Object.assign(new Error("A book in the cart is no longer available"), { status: 400 });
     }
     const qty = Math.min(10, Math.max(1, Math.round(Number(line.qty) || 1)));
     const id = product["id"];
@@ -104,10 +103,11 @@ async function priceCart(body: unknown, env: unknown) {
   const pin = String(address["postal"] || record["pincode"] || "").replace(/\D/g, "").slice(0, 6);
   const quote = await quoteShippingRates(pin, subtotal, env);
   if (quote.serviceable === false) {
-    throw Object.assign(new Error("Delhivery does not deliver to this PIN code"), { status: 400 });
+    throw Object.assign(new Error("Shipping is unavailable for this address"), { status: 400 });
   }
-  const orderTotal = quote.order_total_paise ?? subtotal + quote.shipping_charge_paise;
-  return { items, subtotal, orderTotal, shipping: quote.shipping_charge_paise };
+  const shipping = "shipping_charge_paise" in quote ? Number(quote.shipping_charge_paise || 0) : 0;
+  const orderTotal = "order_total_paise" in quote ? Number(quote.order_total_paise || subtotal + shipping) : subtotal + shipping;
+  return { items, subtotal, orderTotal, shipping };
 }
 
 function customerFrom(body: unknown) {
@@ -236,14 +236,10 @@ async function insertOrder(
 async function createOrder(request: Request, env: unknown) {
   const body = await request.json().catch(() => ({}));
   const record = body && typeof body === "object" ? (body as Record<string, unknown>) : {};
-  const mode = record["payment_mode"] === "cod_advance" ? "cod_advance" : "prepaid";
-  if (mode === "cod_advance" && record["cod_terms_accepted"] !== true) {
-    return json({ ok: false, error: "Confirm the advance terms to use Cash on Delivery" }, 400);
+  if (record["payment_mode"] && record["payment_mode"] !== "prepaid") {
+    return json({ ok: false, error: "Only prepaid online payment is available" }, 400);
   }
   const customer = customerFrom(body);
-  if (mode === "cod_advance" && !customer.address.state) {
-    return json({ ok: false, error: "State is required for Cash on Delivery" }, 400);
-  }
   const priced = await priceCart(body, env);
   const couponCode = String(record["coupon_code"] || "").trim();
   let discountPaise = 0;
@@ -255,14 +251,12 @@ async function createOrder(request: Request, env: unknown) {
     appliedCode = coupon.code;
   }
   const orderTotal = Math.max(0, priced.subtotal + priced.shipping - discountPaise);
-  const advance = COD_ADVANCE_PAISE;
-  const cod = mode === "cod_advance" && orderTotal > advance;
-  const charge = cod ? advance : orderTotal;
+  const charge = orderTotal;
   const amount = Math.round(Number(charge));
   if (!Number.isInteger(amount) || amount <= 0) {
     throw Object.assign(new Error("Razorpay amount must be a positive integer number of paise"), { status: 400 });
   }
-  const balance = cod ? orderTotal - advance : 0;
+  const balance = 0;
   const number = orderNumber();
   let storeOrderId: string | null = null;
   try {
@@ -276,22 +270,12 @@ async function createOrder(request: Request, env: unknown) {
         ...customer.address,
         order_number: number,
         ...(appliedCode ? { coupon_code: appliedCode, discount_paise: discountPaise } : {}),
-        ...(cod
-          ? {
-              cod: {
-                payment_mode: "cod_advance",
-                payment_status: "advance_pending",
-                advance_paise: advance,
-                balance_due_paise: balance,
-              },
-            }
-          : {}),
       },
       total_paise: orderTotal,
       currency: "INR",
       payment_status: "pending",
       order_status: "new",
-      payment_method: cod ? "cod_advance" : "razorpay",
+      payment_method: "razorpay",
       ...(appliedCode ? { coupon_code: appliedCode, discount_paise: discountPaise } : {}),
     },
     priced.items,
@@ -308,8 +292,8 @@ async function createOrder(request: Request, env: unknown) {
       receipt: `rcpt_${number}`.slice(0, 40),
       notes: {
         order_number: number,
-        payment_mode: cod ? "cod_advance" : "prepaid",
-        advance_paise: String(cod ? advance : 0),
+        payment_mode: "prepaid",
+        advance_paise: "0",
         balance_due_paise: String(balance),
         total_paise: String(orderTotal),
         discount_paise: String(discountPaise),
@@ -326,8 +310,8 @@ async function createOrder(request: Request, env: unknown) {
     currency: rzOrder.currency || "INR",
     storeOrderId,
     orderNumber: number,
-    payment_mode: cod ? "cod_advance" : "prepaid",
-    advance_paise: cod ? advance : 0,
+    payment_mode: "prepaid",
+    advance_paise: 0,
     balance_due_paise: balance,
     total_paise: orderTotal,
     discount_paise: discountPaise,

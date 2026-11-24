@@ -8,7 +8,7 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCAL_PATH = path.join(__dirname, "data", "settings.json");
 
 export const SETTING_DEFAULTS = {
-  cod_enabled: true,
+  cod_enabled: false,
   cod_advance_paise: 10000,
   cod_max_order_paise: null,
   free_shipping_threshold_paise: null,

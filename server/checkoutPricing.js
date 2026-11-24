@@ -1,9 +1,9 @@
-import { codSplit, describeCodOffer } from "./codPricing.js";
 import { evaluateCoupon } from "./coupons.js";
 import { computeCartFromDb } from "./productStore.js";
 import { getSettings } from "./settingsStore.js";
-import { quoteShipping, worldwideQuote } from "./shippingService.js";
-import { freeShippingThresholdPaise } from "./delhivery.js";
+
+const MANUAL_SHIPPING_PAISE = 80000;
+const DEFAULT_FREE_SHIPPING_THRESHOLD_PAISE = 99900;
 
 function isIndiaCountry(country) {
   const c = String(country || "").trim().toLowerCase();
@@ -67,26 +67,29 @@ async function pricedCart(body) {
   const pin = postal.replace(/\D/g, "").slice(0, 6);
   const india = isIndiaCountry(country);
 
-  let quote;
-  if (india && pin.length === 6) {
-    quote = await quoteShipping({
-      pincode: pin,
-      weightGrams: totals.weightGrams,
-      cartSubtotalPaise: totals.amountInrPaise,
-    });
-  } else if (!india && postal.trim().length >= 2) {
-    const threshold = settings.free_shipping_threshold_paise ?? freeShippingThresholdPaise();
-    quote = worldwideQuote({
-      cartSubtotalPaise: totals.amountInrPaise,
-      weightGrams: totals.weightGrams,
-      threshold,
-    });
-  } else {
+  if ((india && pin.length !== 6) || (!india && postal.trim().length < 2)) {
     throw Object.assign(
       new Error(india ? "Enter a valid 6-digit PIN code" : "Enter a postal code"),
       { status: 400 },
     );
   }
+
+  const threshold = settings.free_shipping_threshold_paise ?? DEFAULT_FREE_SHIPPING_THRESHOLD_PAISE;
+  const freeShipping = totals.amountInrPaise >= threshold;
+  const shippingCharge = freeShipping ? 0 : MANUAL_SHIPPING_PAISE;
+  const quote = {
+    ok: true,
+    serviceable: true,
+    delhivery_serviceable: false,
+    prepaid: true,
+    cod: false,
+    courier_name: "Manual fulfilment",
+    etd: "Tracking is shared after dispatch",
+    shipping_charge_paise: shippingCharge,
+    charge_known: true,
+    free_shipping: freeShipping,
+    free_shipping_threshold_paise: threshold,
+  };
 
   const shippingChargePaise = quote.free_shipping ? 0 : Math.max(0, Math.round(quote.shipping_charge_paise || 0));
   const orderTotalPaise = totals.amountInrPaise + shippingChargePaise;
@@ -96,20 +99,11 @@ async function pricedCart(body) {
 /** Server-priced preview for checkout. Does not create an order. */
 export async function previewIndiaCheckout(body) {
   const priced = await pricedCart(body || {});
-  const offer = describeCodOffer({
-    orderTotalPaise: priced.orderTotalPaise,
-    advancePaise: priced.settings.cod_advance_paise,
-    enabled: priced.settings.cod_enabled,
-    maxOrderPaise: priced.settings.cod_max_order_paise,
-    pinSupportsCod: true,
-    terms: priced.settings.cod_terms,
-  });
   return {
     ...priced.quote,
     subtotal_paise: priced.totals.amountInrPaise,
     shipping_charge_paise: priced.shippingChargePaise,
     order_total_paise: priced.orderTotalPaise,
-    cod_checkout: offer,
   };
 }
 
@@ -142,11 +136,10 @@ function assertWorldwideContact(customer = {}, address = {}) {
   };
 }
 
-export async function prepareIndiaCheckout(body, requestedMode) {
-  const mode = requestedMode === "cod_advance" ? "cod_advance" : "prepaid";
+export async function prepareIndiaCheckout(body, _requestedMode) {
   const country = body?.address?.country || "";
   const contact = isIndiaCountry(country)
-    ? assertIndianContact(body?.customer || {}, body?.address || {}, { requireState: mode === "cod_advance" })
+    ? assertIndianContact(body?.customer || {}, body?.address || {})
     : assertWorldwideContact(body?.customer || {}, body?.address || {});
   const priced = await pricedCart({ ...body, address: contact.address, pincode: contact.address.postal });
   const requestedCode = String(body?.coupon_code || "").trim();
@@ -159,22 +152,13 @@ export async function prepareIndiaCheckout(body, requestedMode) {
     couponCode = coupon.code;
   }
   const orderTotalPaise = Math.max(0, priced.orderTotalPaise - discountPaise);
-  const split = codSplit({
-    orderTotalPaise,
-    advancePaise: priced.settings.cod_advance_paise,
-    enabled: priced.settings.cod_enabled,
-    maxOrderPaise: priced.settings.cod_max_order_paise,
-    pinSupportsCod: true,
-    requestedMode: mode,
-  });
-  if (split.error) {
-    throw Object.assign(new Error(split.error), { status: split.status || 400 });
-  }
-  if (split.payment_mode === "cod_advance" && body?.cod_terms_accepted !== true) {
-    throw Object.assign(new Error("Confirm the advance terms to use Cash on Delivery"), { status: 400 });
-  }
-  if (split.payment_mode === "prepaid" && !priced.quote.prepaid) {
-    throw Object.assign(new Error("Delhivery does not deliver prepaid shipments to this pincode."), { status: 400 });
-  }
+  const split = {
+    payment_mode: "prepaid",
+    payment_status: "pending",
+    advance_paise: 0,
+    balance_due_paise: 0,
+    cod_amount_paise: 0,
+    charge_paise: orderTotalPaise,
+  };
   return { ...priced, orderTotalPaise, discountPaise, couponCode, contact, split };
 }

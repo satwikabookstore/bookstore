@@ -3,16 +3,34 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { randomUUID } from "node:crypto";
 import { getServiceClient, hasSupabase } from "./supabase.js";
+import { BOOK_SEED } from "./bookSeed.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const LOCAL_PATH = path.join(__dirname, "data", "products.json");
-const SEED_PATH = path.join(__dirname, "data", "products.seed.json");
+const LEGACY_SLUGS = new Set([
+  "snakelace",
+  "serpentine-pendant",
+  "herringbone-silver",
+  "twin-coil-layered",
+  "cobra-choker",
+  "ouroboros-medallion",
+  "serpent-lariat",
+]);
 
 function ensureLocal() {
   const dir = path.dirname(LOCAL_PATH);
   if (!fs.existsSync(dir)) fs.mkdirSync(dir, { recursive: true });
   if (!fs.existsSync(LOCAL_PATH)) {
-    fs.copyFileSync(SEED_PATH, LOCAL_PATH);
+    fs.writeFileSync(LOCAL_PATH, JSON.stringify(BOOK_SEED, null, 2), "utf8");
+    return;
+  }
+  try {
+    const rows = JSON.parse(fs.readFileSync(LOCAL_PATH, "utf8"));
+    if (Array.isArray(rows) && rows.length > 0 && rows.every((row) => LEGACY_SLUGS.has(row.slug))) {
+      fs.writeFileSync(LOCAL_PATH, JSON.stringify(BOOK_SEED, null, 2), "utf8");
+    }
+  } catch {
+    fs.writeFileSync(LOCAL_PATH, JSON.stringify(BOOK_SEED, null, 2), "utf8");
   }
 }
 
@@ -41,28 +59,17 @@ function slugify(name) {
 
 const INR_PER_USD = 83.5;
 
-/** Original USD list prices (storefront catalog). */
-const DEFAULT_USD = {
-  snakelace: 129,
-  "serpentine-pendant": 89,
-  "herringbone-silver": 69,
-  "twin-coil-layered": 99,
-  "cobra-choker": 119,
-  "ouroboros-medallion": 109,
-  "serpent-lariat": 79,
-};
-
 export function normalizeProduct(row) {
   if (!row) return null;
-  const finishes = Array.isArray(row.finishes) ? row.finishes : ["gold"];
-  const styles = Array.isArray(row.styles) ? row.styles : ["Classic"];
-  const lengths = Array.isArray(row.lengths) ? row.lengths : ['18"'];
+  const finishes = Array.isArray(row.finishes) ? row.finishes : [];
+  const styles = Array.isArray(row.styles) ? row.styles : [];
+  const lengths = Array.isArray(row.lengths) ? row.lengths : [];
 
   const storedPaise = Number(row.price_paise);
   const hasStoredPaise = Number.isFinite(storedPaise) && storedPaise >= 0 && row.price_paise != null;
-  const pricePaise = hasStoredPaise
-    ? Math.round(storedPaise)
-    : Math.round((DEFAULT_USD[row.slug] || 0) * INR_PER_USD * 100);
+  const pricePaise = hasStoredPaise ? Math.round(storedPaise) : 0;
+  const storedMrp = Number(row.mrp_paise);
+  const mrpPaise = Number.isFinite(storedMrp) && storedMrp >= pricePaise ? Math.round(storedMrp) : pricePaise;
   const priceUsd = pricePaise / 100 / INR_PER_USD;
 
   return {
@@ -72,11 +79,20 @@ export function normalizeProduct(row) {
     description: row.description ?? "",
     tagline: row.tagline ?? "",
     price_paise: pricePaise,
+    mrp_paise: mrpPaise,
     price_usd: priceUsd,
     priceUsd,
     amountUsd: priceUsd.toFixed(2),
     stock: Number(row.stock) || 0,
-    category: row.category || "pendants",
+    category: row.category || "current-affairs",
+    author: row.author || "",
+    publisher: row.publisher || "",
+    isbn: row.isbn || "",
+    language: row.language || "English",
+    pages: Math.max(0, Number(row.pages) || 0),
+    edition: row.edition || "",
+    format: row.format || "Paperback",
+    featured: row.featured === true,
     image_url: row.image_url || null,
     images: row.image_url ? [row.image_url] : [],
     finishes,
@@ -92,7 +108,7 @@ export function normalizeProduct(row) {
     rating: 5,
     reviews: [],
     benefits: [],
-    highlight: row.slug === "snakelace",
+    highlight: row.featured === true,
   };
 }
 
@@ -204,12 +220,21 @@ export async function createProduct(input) {
     description: String(input.description || "").trim(),
     tagline: String(input.tagline || "").trim(),
     price_paise: Math.max(0, Math.round(Number(input.price_paise) || 0)),
+    mrp_paise: Math.max(0, Math.round(Number(input.mrp_paise ?? input.price_paise) || 0)),
     stock: Math.max(0, Math.round(Number(input.stock) || 0)),
-    category: String(input.category || "pendants").trim(),
+    category: String(input.category || "current-affairs").trim(),
+    author: String(input.author || "").trim(),
+    publisher: String(input.publisher || "").trim(),
+    isbn: String(input.isbn || "").trim(),
+    language: String(input.language || "English").trim(),
+    pages: Math.max(0, Math.round(Number(input.pages) || 0)),
+    edition: String(input.edition || "").trim(),
+    format: String(input.format || "Paperback").trim(),
+    featured: input.featured === true,
     image_url: input.image_url || null,
-    finishes: input.finishes || ["gold"],
-    styles: input.styles || ["Classic"],
-    lengths: input.lengths || ['18"'],
+    finishes: input.finishes || [],
+    styles: input.styles || [],
+    lengths: input.lengths || [],
     weight_grams: Math.max(1, Math.round(Number(input.weight_grams) || 200)),
     length: Math.max(0.1, Number(input.length) || 10),
     breadth: Math.max(0.1, Number(input.breadth) || 10),
@@ -241,8 +266,17 @@ export async function updateProduct(id, patch) {
     "description",
     "tagline",
     "price_paise",
+    "mrp_paise",
     "stock",
     "category",
+    "author",
+    "publisher",
+    "isbn",
+    "language",
+    "pages",
+    "edition",
+    "format",
+    "featured",
     "image_url",
     "finishes",
     "styles",
@@ -259,7 +293,9 @@ export async function updateProduct(id, patch) {
     if (patch[k] !== undefined) updates[k] = patch[k];
   }
   if (updates.price_paise != null) updates.price_paise = Math.max(0, Math.round(Number(updates.price_paise)));
+  if (updates.mrp_paise != null) updates.mrp_paise = Math.max(0, Math.round(Number(updates.mrp_paise)));
   if (updates.stock != null) updates.stock = Math.max(0, Math.round(Number(updates.stock)));
+  if (updates.pages != null) updates.pages = Math.max(0, Math.round(Number(updates.pages)));
   if (updates.weight_grams != null) updates.weight_grams = Math.max(1, Math.round(Number(updates.weight_grams)));
   if (updates.length != null) updates.length = Math.max(0.1, Number(updates.length));
   if (updates.breadth != null) updates.breadth = Math.max(0.1, Number(updates.breadth));

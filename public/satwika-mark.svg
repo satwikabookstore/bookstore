@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 220 220" role="img" aria-label="Satwika Book Store">
+  <rect width="220" height="220" rx="42" fill="#fffaf1"/>
+  <path d="M111 127C88 96 64 91 45 94c-20 3-29 16-21 29 10 17 39 17 59 5 23-14 34-37 22-59-13-23-52-29-71-8-17 19-2 43 22 44" fill="none" stroke="#3b1806" stroke-width="10" stroke-linecap="round"/>
+  <path d="M113 46h45c31 0 42 30 22 46-7 6-17 8-30 8h-37V46Zm0 54h43c34 0 49 36 24 54-8 6-19 9-32 9h-35v-63Z" fill="none" stroke="#3b1806" stroke-width="10" stroke-linejoin="round"/>
+  <path d="M112 161c-13-28-34-43-61-47 31 5 50 19 61 47Zm2 0c13-28 34-43 61-47-31 5-50 19-61 47Z" fill="#d99a27" stroke="#3b1806" stroke-width="4"/>
+  <path d="M148 47v35l8-6 8 6V47Z" fill="#d99a27"/>
+</svg>

@@ -1,6 +1,6 @@
-import { createFileRoute } from "@tanstack/react-router";
-import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useState } from "react";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { AlertTriangle, BookPlus, Edit3, ImagePlus, RefreshCw, Search, Trash2 } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import {
   AlertDialog,
@@ -16,28 +16,38 @@ import { Button } from "@/components/ui/button";
 import {
   createAdminProduct,
   deleteAdminProduct,
+  fetchAdminCategories,
   fetchAdminProducts,
   updateAdminProduct,
   uploadProductImage,
 } from "@/lib/admin-api";
 import { useCatalog } from "@/lib/catalog";
-import { mapApiProduct, PLACEHOLDER_IMAGE } from "@/lib/products";
+import { makeBookCover, mapApiProduct, type BookCategory } from "@/lib/products";
+import { bookstoreCategories, bookstoreProducts } from "@/lib/public-catalog";
 
 export const Route = createFileRoute("/admin/products")({
-  head: () => ({
-    meta: [{ title: "Products — Admin" }, { name: "robots", content: "noindex" }],
-  }),
-  component: AdminProducts,
+  head: () => ({ meta: [{ title: "Books — Satwika Book Store Admin" }, { name: "robots", content: "noindex" }] }),
+  component: AdminBooks,
 });
 
 type ProductRow = {
   id: string;
   name: string;
   slug: string;
+  tagline?: string;
   description: string;
   price_paise: number;
+  mrp_paise?: number;
   stock: number;
   category: string;
+  author?: string;
+  publisher?: string;
+  isbn?: string;
+  language?: string;
+  pages?: number;
+  edition?: string;
+  format?: string;
+  featured?: boolean;
   image_url: string | null;
   active: boolean;
   weight_grams?: number;
@@ -48,107 +58,170 @@ type ProductRow = {
 
 const emptyForm = {
   name: "",
+  tagline: "",
+  author: "",
+  publisher: "",
+  isbn: "",
+  language: "English",
+  pages: "",
+  edition: "",
+  format: "Paperback",
   description: "",
   price_rupees: "",
+  mrp_rupees: "",
   stock: "0",
-  category: "pendants",
+  category: "",
   image_url: "",
+  featured: false,
   active: true,
-  weight_grams: "200",
-  length: "10",
-  breadth: "10",
-  height: "5",
+  weight_grams: "500",
+  length: "24",
+  breadth: "18",
+  height: "3",
 };
 
-function AdminProducts() {
-  const queryClient = useQueryClient();
+function AdminBooks() {
   const { refresh } = useCatalog();
   const [rows, setRows] = useState<ProductRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<BookCategory[]>([]);
   const [form, setForm] = useState(emptyForm);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [uploading, setUploading] = useState(false);
   const [deleteId, setDeleteId] = useState<string | null>(null);
+  const [query, setQuery] = useState("");
+  const [loadError, setLoadError] = useState<string | null>(null);
 
   const load = async () => {
     setLoading(true);
+    setLoadError(null);
     try {
-      const data = await fetchAdminProducts();
-      setRows(data.products || []);
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Failed to load");
+      const [productData, categoryData] = await Promise.all([fetchAdminProducts(), fetchAdminCategories()]);
+      const nextCategories = bookstoreCategories((categoryData.categories || []) as BookCategory[], false);
+      const rawRows = (productData.products || []) as ProductRow[];
+      const bookIds = new Set(
+        bookstoreProducts(rawRows.map((row) => mapApiProduct(row as unknown as Record<string, unknown>)), false)
+          .map((book) => book.id),
+      );
+      setRows(rawRows.filter((row) => bookIds.has(row.id)));
+      setCategories(nextCategories);
+      setForm((current) => current.category ? current : { ...current, category: nextCategories.find((item) => item.active)?.slug || "" });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Could not load the catalog";
+      setLoadError(message);
+      toast.error(message);
     } finally {
       setLoading(false);
     }
   };
 
-  useEffect(() => {
-    void load();
-  }, []);
+  useEffect(() => { void load(); }, []);
 
-  const startEdit = (p: ProductRow) => {
-    setEditingId(p.id);
-    setForm({
-      name: p.name,
-      description: p.description || "",
-      price_rupees: String(p.price_paise / 100),
-      stock: String(p.stock),
-      category: p.category || "pendants",
-      image_url: p.image_url || "",
-      active: p.active,
-      weight_grams: String(p.weight_grams ?? 200),
-      length: String(p.length ?? 10),
-      breadth: String(p.breadth ?? 10),
-      height: String(p.height ?? 5),
-    });
-  };
+  const filtered = useMemo(() => {
+    const needle = query.trim().toLowerCase();
+    return rows.filter((book) => !needle || `${book.name} ${book.author} ${book.publisher} ${book.isbn} ${book.category}`.toLowerCase().includes(needle));
+  }, [rows, query]);
 
   const resetForm = () => {
     setEditingId(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, category: categories.find((item) => item.active)?.slug || categories[0]?.slug || "" });
   };
 
-  const onUpload = async (file: File | null) => {
+  const startEdit = (book: ProductRow) => {
+    setEditingId(book.id);
+    setForm({
+      name: book.name,
+      tagline: book.tagline || "",
+      author: book.author || "",
+      publisher: book.publisher || "",
+      isbn: book.isbn || "",
+      language: book.language || "English",
+      pages: book.pages ? String(book.pages) : "",
+      edition: book.edition || "",
+      format: book.format || "Paperback",
+      description: book.description || "",
+      price_rupees: String(book.price_paise / 100),
+      mrp_rupees: String((book.mrp_paise || book.price_paise) / 100),
+      stock: String(book.stock),
+      category: book.category || categories[0]?.slug || "",
+      image_url: book.image_url || "",
+      featured: Boolean(book.featured),
+      active: book.active,
+      weight_grams: String(book.weight_grams ?? 500),
+      length: String(book.length ?? 24),
+      breadth: String(book.breadth ?? 18),
+      height: String(book.height ?? 3),
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const upload = async (file: File | null) => {
     if (!file) return;
+    setUploading(true);
     try {
       const { url } = await uploadProductImage(file);
-      setForm((f) => ({ ...f, image_url: url }));
-      toast.success("Image uploaded");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Upload failed");
+      setForm((current) => ({ ...current, image_url: url }));
+      toast.success("Book cover uploaded");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Cover upload failed");
+    } finally {
+      setUploading(false);
     }
   };
 
-  const onSave = async (e: React.FormEvent) => {
-    e.preventDefault();
+  const save = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!form.category) {
+      toast.error("Create or select a category first");
+      return;
+    }
+    const price = Math.round(Number(form.price_rupees) * 100);
+    const mrp = Math.round(Number(form.mrp_rupees || form.price_rupees) * 100);
+    if (mrp < price) {
+      toast.error("MRP must be equal to or higher than the sale price");
+      return;
+    }
     setSaving(true);
     try {
       const body = {
         name: form.name.trim(),
+        tagline: form.tagline.trim(),
+        author: form.author.trim(),
+        publisher: form.publisher.trim(),
+        isbn: form.isbn.trim(),
+        language: form.language.trim(),
+        pages: Math.max(0, Math.round(Number(form.pages) || 0)),
+        edition: form.edition.trim(),
+        format: form.format.trim(),
         description: form.description.trim(),
-        price_paise: Math.round(parseFloat(form.price_rupees || "0") * 100),
-        stock: Math.round(Number(form.stock) || 0),
+        price_paise: price,
+        mrp_paise: mrp,
+        stock: Math.max(0, Math.round(Number(form.stock) || 0)),
         category: form.category,
         image_url: form.image_url || null,
+        featured: form.featured,
         active: form.active,
-        weight_grams: Math.round(Number(form.weight_grams) || 200),
-        length: Number(form.length) || 10,
-        breadth: Number(form.breadth) || 10,
-        height: Number(form.height) || 5,
+        weight_grams: Math.max(1, Math.round(Number(form.weight_grams) || 500)),
+        length: Math.max(0.1, Number(form.length) || 24),
+        breadth: Math.max(0.1, Number(form.breadth) || 18),
+        height: Math.max(0.1, Number(form.height) || 3),
+        finishes: [],
+        styles: [],
+        lengths: [],
       };
       if (editingId) {
         await updateAdminProduct(editingId, body);
-        toast.success("Product updated");
+        toast.success("Book updated");
       } else {
         await createAdminProduct(body);
-        toast.success("Product created");
+        toast.success("Book added to the store");
       }
-      await queryClient.invalidateQueries({ queryKey: ["products"] });
-      await refresh();
       resetForm();
       await load();
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Save failed");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not save the book");
     } finally {
       setSaving(false);
     }
@@ -158,234 +231,99 @@ function AdminProducts() {
     if (!deleteId) return;
     try {
       const result = await deleteAdminProduct(deleteId);
-      toast.success(result.soft === false && result.deleted ? "Deleted" : "Deactivated (used in past orders)");
+      toast.success(result.soft ? "Book hidden because it appears in past orders" : "Book deleted");
       setDeleteId(null);
       await load();
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Delete failed");
+      await refresh();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not delete the book");
     }
   };
 
+  const preview = form.image_url || makeBookCover(form.name || "New Book", form.author || "Author", form.category || "books");
+
   return (
-    <div className="space-y-8">
-      <div>
-        <h1 className="font-serif text-3xl">Products</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Add, edit, or deactivate catalog items</p>
+    <div className="space-y-7">
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div><p className="text-sm font-bold text-primary">Catalog</p><h1 className="mt-1 text-3xl font-black">Books</h1><p className="mt-1 text-sm text-muted-foreground">Add books, assign a category, manage pricing and stock.</p></div>
+        <div className="flex gap-2"><span className="rounded-full bg-primary/10 px-3 py-1.5 text-sm font-bold text-primary">{rows.length} books</span><span className="rounded-full bg-emerald-100 px-3 py-1.5 text-sm font-bold text-emerald-800">{rows.filter((book) => book.active).length} live</span></div>
       </div>
 
-      <form onSubmit={onSave} className="grid gap-4 border bg-card p-5 md:grid-cols-2">
-        <h2 className="font-serif text-xl md:col-span-2">{editingId ? "Edit product" : "Add product"}</h2>
-        <label className="text-xs tracking-wider uppercase">
-          Name
-          <input
-            required
-            value={form.name}
-            onChange={(e) => setForm({ ...form, name: e.target.value })}
-            className="mt-1 h-10 w-full border px-3 text-sm normal-case"
-          />
-        </label>
-        <label className="text-xs tracking-wider uppercase">
-          Price (INR)
-          <input
-            required
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.price_rupees}
-            onChange={(e) => setForm({ ...form, price_rupees: e.target.value })}
-            className="mt-1 h-10 w-full border px-3 text-sm normal-case"
-          />
-        </label>
-        <label className="text-xs tracking-wider uppercase md:col-span-2">
-          Description
-          <textarea
-            value={form.description}
-            onChange={(e) => setForm({ ...form, description: e.target.value })}
-            className="mt-1 min-h-20 w-full border px-3 py-2 text-sm normal-case"
-          />
-        </label>
-        <label className="text-xs tracking-wider uppercase">
-          Stock
-          <input
-            type="number"
-            min="0"
-            value={form.stock}
-            onChange={(e) => setForm({ ...form, stock: e.target.value })}
-            className="mt-1 h-10 w-full border px-3 text-sm normal-case"
-          />
-        </label>
-        <label className="text-xs tracking-wider uppercase">
-          Category
-          <select
-            value={form.category}
-            onChange={(e) => setForm({ ...form, category: e.target.value })}
-            className="mt-1 h-10 w-full border px-3 text-sm normal-case"
-          >
-            <option value="pendants">Pendants</option>
-            <option value="chains">Chains</option>
-            <option value="layered">Layered</option>
-            <option value="chokers">Chokers</option>
-          </select>
-        </label>
-        <label className="text-xs tracking-wider uppercase md:col-span-2">
-          Image
-          <input
-            type="file"
-            accept="image/*"
-            className="mt-1 block w-full text-sm normal-case"
-            onChange={(e) => void onUpload(e.target.files?.[0] ?? null)}
-          />
-          {form.image_url && (
-            <img src={form.image_url} alt="" className="mt-2 h-20 border object-cover" />
-          )}
-        </label>
-        <label className="text-xs tracking-wider uppercase">
-          Weight (g)
-          <input
-            type="number"
-            min="1"
-            value={form.weight_grams}
-            onChange={(e) => setForm({ ...form, weight_grams: e.target.value })}
-            className="mt-1 h-10 w-full border px-3 text-sm normal-case"
-          />
-        </label>
-        <label className="text-xs tracking-wider uppercase">
-          L × B × H (cm)
-          <div className="mt-1 grid grid-cols-3 gap-2">
-            <input
-              type="number"
-              min="0.1"
-              step="0.1"
-              value={form.length}
-              onChange={(e) => setForm({ ...form, length: e.target.value })}
-              className="h-10 border px-3 text-sm normal-case"
-              placeholder="L"
-            />
-            <input
-              type="number"
-              min="0.1"
-              step="0.1"
-              value={form.breadth}
-              onChange={(e) => setForm({ ...form, breadth: e.target.value })}
-              className="h-10 border px-3 text-sm normal-case"
-              placeholder="B"
-            />
-            <input
-              type="number"
-              min="0.1"
-              step="0.1"
-              value={form.height}
-              onChange={(e) => setForm({ ...form, height: e.target.value })}
-              className="h-10 border px-3 text-sm normal-case"
-              placeholder="H"
-            />
+      {loadError && (
+        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950">
+          <div className="flex items-start gap-3"><AlertTriangle className="mt-0.5 size-5 shrink-0" /><div><p className="font-extrabold">Book database needs attention</p><p className="mt-1 text-sm">{loadError}</p></div></div>
+          <Button type="button" variant="outline" onClick={() => void load()}><RefreshCw className="size-4" />Retry</Button>
+        </div>
+      )}
+
+      <form onSubmit={save} className="rounded-2xl border bg-card p-5 shadow-sm md:p-6">
+        <div className="flex items-center gap-3"><span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><BookPlus className="size-5" /></span><div><h2 className="text-lg font-extrabold">{editingId ? "Edit book" : "Add a new book"}</h2><p className="text-xs text-muted-foreground">Fields marked with * are required.</p></div></div>
+        <div className="mt-6 grid gap-6 lg:grid-cols-[180px_1fr]">
+          <div>
+            <div className="aspect-[3/4] overflow-hidden rounded-xl border bg-secondary p-2"><img src={preview} alt="Book cover preview" className="size-full rounded-lg object-cover" /></div>
+            <label className="mt-3 flex cursor-pointer items-center justify-center gap-2 rounded-xl border border-dashed px-3 py-3 text-sm font-bold text-primary hover:bg-primary/5"><ImagePlus className="size-4" />{uploading ? "Uploading…" : "Upload cover"}<input type="file" accept="image/*" className="sr-only" disabled={uploading} onChange={(event) => void upload(event.target.files?.[0] ?? null)} /></label>
+            {form.image_url && <button type="button" onClick={() => setForm({ ...form, image_url: "" })} className="mt-2 w-full text-xs font-semibold text-muted-foreground underline">Remove custom cover</button>}
           </div>
-        </label>
-        <label className="flex items-center gap-2 text-sm normal-case md:col-span-2">
-          <input
-            type="checkbox"
-            checked={form.active}
-            onChange={(e) => setForm({ ...form, active: e.target.checked })}
-          />
-          Active (visible in store)
-        </label>
-        <div className="flex gap-2 md:col-span-2">
-          <Button type="submit" variant="ink" disabled={saving}>
-            {saving ? "Saving…" : editingId ? "Update" : "Add product"}
-          </Button>
-          {editingId && (
-            <Button type="button" variant="outline" onClick={resetForm}>
-              Cancel
-            </Button>
-          )}
+
+          <div className="grid gap-4 md:grid-cols-2">
+            <label className="admin-label md:col-span-2">Book title *<input required value={form.name} onChange={(event) => setForm({ ...form, name: event.target.value })} className="admin-input" placeholder="Book title" /></label>
+            <label className="admin-label">Author<input value={form.author} onChange={(event) => setForm({ ...form, author: event.target.value })} className="admin-input" placeholder="Author name" /></label>
+            <label className="admin-label">Publisher<input value={form.publisher} onChange={(event) => setForm({ ...form, publisher: event.target.value })} className="admin-input" placeholder="Publisher" /></label>
+            <label className="admin-label">Category *<select required value={form.category} onChange={(event) => setForm({ ...form, category: event.target.value })} className="admin-input"><option value="" disabled>Select category</option>{categories.map((category) => <option key={category.id} value={category.slug}>{category.name}{category.active ? "" : " (hidden)"}</option>)}</select>{categories.length === 0 && <span className="mt-1 text-xs text-red-600">Create a category before adding books. <Link to="/admin/categories" className="font-bold underline">Open categories</Link></span>}</label>
+            <label className="admin-label">ISBN<input value={form.isbn} onChange={(event) => setForm({ ...form, isbn: event.target.value })} className="admin-input" placeholder="978…" /></label>
+            <label className="admin-label">Sale price (₹) *<input required type="number" min="0" step="0.01" value={form.price_rupees} onChange={(event) => setForm({ ...form, price_rupees: event.target.value })} className="admin-input" /></label>
+            <label className="admin-label">MRP (₹) *<input required type="number" min="0" step="0.01" value={form.mrp_rupees} onChange={(event) => setForm({ ...form, mrp_rupees: event.target.value })} className="admin-input" /></label>
+            <label className="admin-label">Stock *<input required type="number" min="0" value={form.stock} onChange={(event) => setForm({ ...form, stock: event.target.value })} className="admin-input" /></label>
+            <label className="admin-label">Language<input value={form.language} onChange={(event) => setForm({ ...form, language: event.target.value })} className="admin-input" /></label>
+            <label className="admin-label">Pages<input type="number" min="0" value={form.pages} onChange={(event) => setForm({ ...form, pages: event.target.value })} className="admin-input" /></label>
+            <label className="admin-label">Edition<input value={form.edition} onChange={(event) => setForm({ ...form, edition: event.target.value })} className="admin-input" placeholder="e.g. 5th Edition" /></label>
+            <label className="admin-label">Format<select value={form.format} onChange={(event) => setForm({ ...form, format: event.target.value })} className="admin-input"><option>Paperback</option><option>Hardcover</option><option>Spiral bound</option><option>Study notes</option></select></label>
+            <label className="admin-label md:col-span-2">Short tagline<input value={form.tagline} onChange={(event) => setForm({ ...form, tagline: event.target.value })} className="admin-input" placeholder="One-line reason to choose this book" /></label>
+            <label className="admin-label md:col-span-2">Description<textarea value={form.description} onChange={(event) => setForm({ ...form, description: event.target.value })} className="admin-input min-h-28 py-3" placeholder="What the book covers, who it is for, and what is included" /></label>
+          </div>
+        </div>
+
+        <details className="mt-6 rounded-xl border bg-secondary/25 p-4">
+          <summary className="cursor-pointer text-sm font-extrabold">Shipping dimensions</summary>
+          <div className="mt-4 grid gap-4 sm:grid-cols-4"><label className="admin-label">Weight (g)<input type="number" min="1" value={form.weight_grams} onChange={(event) => setForm({ ...form, weight_grams: event.target.value })} className="admin-input" /></label><label className="admin-label">Length (cm)<input type="number" min="0.1" step="0.1" value={form.length} onChange={(event) => setForm({ ...form, length: event.target.value })} className="admin-input" /></label><label className="admin-label">Breadth (cm)<input type="number" min="0.1" step="0.1" value={form.breadth} onChange={(event) => setForm({ ...form, breadth: event.target.value })} className="admin-input" /></label><label className="admin-label">Height (cm)<input type="number" min="0.1" step="0.1" value={form.height} onChange={(event) => setForm({ ...form, height: event.target.value })} className="admin-input" /></label></div>
+        </details>
+
+        <div className="mt-5 flex flex-wrap items-center gap-4">
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.active} onChange={(event) => setForm({ ...form, active: event.target.checked })} className="size-4 accent-primary" /> Visible in store</label>
+          <label className="flex items-center gap-2 text-sm font-semibold"><input type="checkbox" checked={form.featured} onChange={(event) => setForm({ ...form, featured: event.target.checked })} className="size-4 accent-primary" /> Featured book</label>
+          <Button type="submit" variant="ink" disabled={saving || categories.length === 0}>{saving ? "Saving…" : editingId ? "Update book" : "Add book"}</Button>
+          {editingId && <Button type="button" variant="outline" onClick={resetForm}>Cancel</Button>}
         </div>
       </form>
 
-      <div className="overflow-x-auto border bg-card">
-        <table className="w-full min-w-[720px] text-left text-sm">
-          <thead className="border-b bg-secondary/60 text-xs tracking-wider uppercase">
-            <tr>
-              <th className="p-3">Image</th>
-              <th className="p-3">Name</th>
-              <th className="p-3">Price (INR)</th>
-              <th className="p-3">Stock</th>
-              <th className="p-3">Status</th>
-              <th className="p-3">Actions</th>
-            </tr>
-          </thead>
-          <tbody>
-            {loading && (
-              <tr>
-                <td colSpan={6} className="p-6 text-muted-foreground">
-                  Loading…
-                </td>
-              </tr>
-            )}
-            {!loading && rows.length === 0 && (
-              <tr>
-                <td colSpan={6} className="p-6 text-muted-foreground">
-                  No products yet.
-                </td>
-              </tr>
-            )}
-            {rows.map((p) => {
-              // Use catalog photos when no custom image_url is uploaded yet
-              const thumb =
-                p.image_url ||
-                mapApiProduct(p as unknown as Record<string, unknown>).images[0] ||
-                PLACEHOLDER_IMAGE;
-              return (
-              <tr key={p.id} className="border-b last:border-0">
-                <td className="p-3">
-                  <img
-                    src={thumb}
-                    alt=""
-                    className="size-12 object-cover"
-                  />
-                </td>
-                <td className="p-3">
-                  <p className="font-medium">{p.name}</p>
-                  <p className="text-xs text-muted-foreground">{p.slug}</p>
-                </td>
-                <td className="p-3">₹{(p.price_paise / 100).toFixed(2)}</td>
-                <td className="p-3">{p.stock}</td>
-                <td className="p-3">
-                  <span className={p.active ? "text-success" : "text-muted-foreground"}>
-                    {p.active ? "Active" : "Inactive"}
-                  </span>
-                </td>
-                <td className="p-3">
-                  <div className="flex gap-2">
-                    <Button type="button" size="sm" variant="outline" onClick={() => startEdit(p)}>
-                      Edit
-                    </Button>
-                    <Button type="button" size="sm" variant="outline" onClick={() => setDeleteId(p.id)}>
-                      Delete
-                    </Button>
-                  </div>
-                </td>
-              </tr>
-              );
-            })}
-          </tbody>
-        </table>
+      <div className="overflow-hidden rounded-2xl border bg-card shadow-sm">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b p-4"><h2 className="font-extrabold">Book inventory</h2><label className="relative w-full sm:w-80"><Search className="absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" /><input value={query} onChange={(event) => setQuery(event.target.value)} className="h-10 w-full rounded-lg border pl-9 pr-3 text-sm" placeholder="Search title, author or ISBN" /></label></div>
+        <div className="overflow-x-auto">
+          <table className="w-full min-w-[920px] text-left text-sm">
+            <thead className="bg-secondary/60 text-xs font-bold uppercase tracking-wider text-muted-foreground"><tr><th className="p-4">Book</th><th className="p-4">Category</th><th className="p-4">Price</th><th className="p-4">Stock</th><th className="p-4">Status</th><th className="p-4 text-right">Actions</th></tr></thead>
+            <tbody>
+              {loading && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">Loading books…</td></tr>}
+              {!loading && filtered.length === 0 && <tr><td colSpan={6} className="p-8 text-center text-muted-foreground">No books found.</td></tr>}
+              {filtered.map((book) => {
+                const mapped = mapApiProduct(book as unknown as Record<string, unknown>);
+                const categoryName = categories.find((category) => category.slug === book.category)?.name || book.category;
+                return (
+                  <tr key={book.id} className="border-t hover:bg-secondary/30">
+                    <td className="p-4"><div className="flex items-center gap-3"><img src={mapped.images[0]} alt="" className="h-16 w-12 rounded object-cover shadow-sm" /><div><p className="max-w-xs font-bold text-slate-900">{book.name}</p><p className="mt-1 text-xs text-muted-foreground">{book.author || "No author"}</p><p className="font-mono text-[0.68rem] text-muted-foreground">{book.slug}</p></div></div></td>
+                    <td className="p-4"><span className="rounded-full bg-primary/10 px-2.5 py-1 text-xs font-bold text-primary">{categoryName}</span></td>
+                    <td className="p-4"><p className="font-bold">₹{(book.price_paise / 100).toFixed(0)}</p>{Boolean(book.mrp_paise && book.mrp_paise > book.price_paise) && <p className="text-xs text-muted-foreground line-through">₹{((book.mrp_paise || 0) / 100).toFixed(0)}</p>}</td>
+                    <td className="p-4"><span className={book.stock <= 5 ? "font-bold text-amber-700" : "font-semibold"}>{book.stock}</span></td>
+                    <td className="p-4"><div className="flex flex-col items-start gap-1"><span className={`rounded-full px-2.5 py-1 text-xs font-bold ${book.active ? "bg-emerald-100 text-emerald-800" : "bg-slate-100 text-slate-600"}`}>{book.active ? "Live" : "Hidden"}</span>{book.featured && <span className="text-xs font-bold text-amber-700">Featured</span>}</div></td>
+                    <td className="p-4"><div className="flex justify-end gap-2"><Button type="button" size="sm" variant="outline" onClick={() => startEdit(book)}><Edit3 className="size-4" />Edit</Button><Button type="button" size="sm" variant="outline" onClick={() => setDeleteId(book.id)}><Trash2 className="size-4" />Delete</Button></div></td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
       </div>
 
-      <AlertDialog open={Boolean(deleteId)} onOpenChange={(o) => !o && setDeleteId(null)}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete product?</AlertDialogTitle>
-            <AlertDialogDescription>
-              If this product appears in past orders it will be soft-deleted (set inactive) so order
-              history stays intact.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void confirmDelete()}>Delete</AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <AlertDialog open={Boolean(deleteId)} onOpenChange={(open) => !open && setDeleteId(null)}><AlertDialogContent><AlertDialogHeader><AlertDialogTitle>Delete this book?</AlertDialogTitle><AlertDialogDescription>If the book appears in a past order, it will be hidden instead so order history remains complete.</AlertDialogDescription></AlertDialogHeader><AlertDialogFooter><AlertDialogCancel>Cancel</AlertDialogCancel><AlertDialogAction onClick={() => void confirmDelete()}>Delete</AlertDialogAction></AlertDialogFooter></AlertDialogContent></AlertDialog>
     </div>
   );
 }

@@ -37,6 +37,22 @@ export function fetchAdminProducts() {
   return adminFetch("/api/admin/products");
 }
 
+export function fetchAdminCategories() {
+  return adminFetch("/api/admin/categories");
+}
+
+export function createAdminCategory(body: Record<string, unknown>) {
+  return adminFetch("/api/admin/categories", { method: "POST", body: JSON.stringify(body) });
+}
+
+export function updateAdminCategory(id: string, body: Record<string, unknown>) {
+  return adminFetch(`/api/admin/categories/${id}`, { method: "PATCH", body: JSON.stringify(body) });
+}
+
+export function deleteAdminCategory(id: string) {
+  return adminFetch(`/api/admin/categories/${id}`, { method: "DELETE" });
+}
+
 export function createAdminProduct(body: Record<string, unknown>) {
   return adminFetch("/api/admin/products", { method: "POST", body: JSON.stringify(body) });
 }
@@ -79,10 +95,6 @@ export function fetchAdminOrder(id: string) {
 
 export function updateAdminOrder(id: string, body: Record<string, unknown>) {
   return adminFetch(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify(body) });
-}
-
-export function shipAdminOrder(id: string) {
-  return adminFetch(`/api/admin/orders/${id}/ship`, { method: "POST", body: "{}" });
 }
 
 export function remitCodOrder(id: string) {

@@ -10,7 +10,6 @@ import {
 import { markCodRemitted, refundCodAdvance } from "./codActions.js";
 import { dashboardStats, getOrder, listOrders, updateOrderAdmin } from "./orderStore.js";
 import { getSettings, updateSettings } from "./settingsStore.js";
-import { shipPaidOrder } from "./shippingService.js";
 import {
   createReview,
   deleteReview,
@@ -19,6 +18,7 @@ import {
 } from "./reviewStore.js";
 import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
+import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -90,6 +90,42 @@ adminRouter.get("/products", async (_req, res) => {
     res.json({ ok: true, products });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.get("/categories", async (_req, res) => {
+  try {
+    const categories = await listCategories({ includeInactive: true });
+    res.json({ ok: true, categories });
+  } catch (err) {
+    res.status(err.status || 500).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.post("/categories", async (req, res) => {
+  try {
+    const category = await createCategory(req.body ?? {});
+    res.status(201).json({ ok: true, category });
+  } catch (err) {
+    res.status(err.status || 400).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.patch("/categories/:id", async (req, res) => {
+  try {
+    const category = await updateCategory(req.params.id, req.body ?? {});
+    res.json({ ok: true, category });
+  } catch (err) {
+    res.status(err.status || 400).json({ ok: false, error: err.message });
+  }
+});
+
+adminRouter.delete("/categories/:id", async (req, res) => {
+  try {
+    const result = await deleteCategory(req.params.id);
+    res.json({ ok: true, ...result });
+  } catch (err) {
+    res.status(err.status || 400).json({ ok: false, error: err.message });
   }
 });
 
@@ -280,15 +316,8 @@ adminRouter.post("/orders/:id/refund-advance", async (req, res) => {
   }
 });
 
-/** Create a Delhivery shipment (waybill + label) for a paid order. */
 adminRouter.post("/orders/:id/ship", async (req, res) => {
-  try {
-    const { order, warnings } = await shipPaidOrder(req.params.id);
-    res.json({ ok: true, order, warnings });
-  } catch (err) {
-    console.error("[admin/orders/ship]", err?.data || err);
-    res.status(err.status || 500).json({ ok: false, error: err.message || "Ship failed" });
-  }
+  res.status(410).json({ ok: false, error: "Automatic shipment integration is disabled; update tracking manually." });
 });
 
 // --- Reviews ---

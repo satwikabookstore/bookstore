@@ -1,11 +1,12 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
+import { BookOpen, IndianRupee, PackageCheck, ShoppingBag, Tags } from "lucide-react";
 import { useEffect, useState } from "react";
-import { fetchAdminStats } from "@/lib/admin-api";
+import { fetchAdminCategories, fetchAdminProducts, fetchAdminStats } from "@/lib/admin-api";
+import { bookstoreCategories, bookstoreProducts } from "@/lib/public-catalog";
+import { mapApiProduct, type BookCategory } from "@/lib/products";
 
 export const Route = createFileRoute("/admin/")({
-  head: () => ({
-    meta: [{ title: "Admin dashboard — Snacelace" }, { name: "robots", content: "noindex" }],
-  }),
+  head: () => ({ meta: [{ title: "Dashboard — Satwika Book Store Admin" }, { name: "robots", content: "noindex" }] }),
   component: AdminDashboard,
 });
 
@@ -15,76 +16,65 @@ function AdminDashboard() {
     paidOrders: 0,
     pendingOrders: 0,
     totalRevenuePaise: 0,
-    codToCollectPaise: 0,
-    codToCollectCount: 0,
-    codRemittancePendingPaise: 0,
-    codRemittancePendingCount: 0,
+    totalBooks: 0,
+    lowStockBooks: 0,
+    categories: 0,
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    fetchAdminStats()
-      .then((d) =>
+    Promise.all([fetchAdminStats(), fetchAdminProducts(), fetchAdminCategories()])
+      .then(([orderStats, productData, categoryData]) => {
+        const books = bookstoreProducts(
+          (productData.products || []).map((book: Record<string, unknown>) => mapApiProduct(book)),
+          false,
+        );
+        const categories = bookstoreCategories((categoryData.categories || []) as BookCategory[], false);
         setStats({
-          totalOrders: d.totalOrders ?? 0,
-          paidOrders: d.paidOrders ?? 0,
-          pendingOrders: d.pendingOrders ?? 0,
-          totalRevenuePaise: d.totalRevenuePaise ?? 0,
-          codToCollectPaise: d.codToCollectPaise ?? 0,
-          codToCollectCount: d.codToCollectCount ?? 0,
-          codRemittancePendingPaise: d.codRemittancePendingPaise ?? 0,
-          codRemittancePendingCount: d.codRemittancePendingCount ?? 0,
-        }),
-      )
-      .catch((e) => setError(e.message))
+          totalOrders: orderStats.totalOrders ?? 0,
+          paidOrders: orderStats.paidOrders ?? 0,
+          pendingOrders: orderStats.pendingOrders ?? 0,
+          totalRevenuePaise: orderStats.totalRevenuePaise ?? 0,
+          totalBooks: books.length,
+          lowStockBooks: books.filter((book: { active?: boolean; stock?: number }) => book.active !== false && Number(book.stock || 0) <= 5).length,
+          categories: categories.length,
+        });
+      })
+      .catch((nextError) => setError(nextError.message))
       .finally(() => setLoading(false));
   }, []);
 
   const cards = [
-    { label: "Total orders", value: stats.totalOrders },
-    { label: "Paid orders", value: stats.paidOrders },
-    { label: "Pending orders", value: stats.pendingOrders },
-    {
-      label: "Total revenue",
-      value: `₹${(stats.totalRevenuePaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`,
-    },
-    {
-      label: "COD to collect",
-      value: `₹${(stats.codToCollectPaise / 100).toLocaleString("en-IN")} (${stats.codToCollectCount})`,
-    },
-    {
-      label: "COD remittance pending",
-      value: `₹${(stats.codRemittancePendingPaise / 100).toLocaleString("en-IN")} (${stats.codRemittancePendingCount})`,
-    },
+    { label: "Catalog books", value: stats.totalBooks, note: `${stats.lowStockBooks} low stock`, icon: BookOpen, tone: "bg-indigo-100 text-indigo-700" },
+    { label: "Categories", value: stats.categories, note: "Customer filters", icon: Tags, tone: "bg-violet-100 text-violet-700" },
+    { label: "Total orders", value: stats.totalOrders, note: `${stats.pendingOrders} awaiting action`, icon: ShoppingBag, tone: "bg-amber-100 text-amber-800" },
+    { label: "Paid orders", value: stats.paidOrders, note: "Ready to fulfil", icon: PackageCheck, tone: "bg-emerald-100 text-emerald-700" },
+    { label: "Revenue", value: `₹${(stats.totalRevenuePaise / 100).toLocaleString("en-IN", { maximumFractionDigits: 0 })}`, note: "Verified online payments", icon: IndianRupee, tone: "bg-sky-100 text-sky-700" },
   ];
 
   return (
     <div className="space-y-8">
-      <div>
-        <h1 className="font-serif text-3xl md:text-4xl">Dashboard</h1>
-        <p className="mt-1 text-sm text-muted-foreground">Store overview</p>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div><p className="text-sm font-bold text-primary">Store overview</p><h1 className="mt-1 text-3xl font-black md:text-4xl">Dashboard</h1><p className="mt-2 text-sm text-muted-foreground">Manage the catalog and follow every customer order.</p></div>
+        <Link to="/" className="rounded-xl border bg-white px-4 py-2.5 text-sm font-bold shadow-sm hover:border-primary hover:text-primary">Open storefront</Link>
       </div>
 
-      {loading && <p className="text-sm text-muted-foreground">Loading…</p>}
-      {error && <p className="text-sm text-destructive">{error}</p>}
+      {loading && <p className="rounded-xl border bg-white p-5 text-sm text-muted-foreground">Loading store data…</p>}
+      {error && <p className="rounded-xl border border-red-200 bg-red-50 p-5 text-sm text-red-700">{error}</p>}
 
-      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-        {cards.map((c) => (
-          <div key={c.label} className="border bg-card p-5">
-            <p className="text-xs tracking-wider text-muted-foreground uppercase">{c.label}</p>
-            <p className="mt-3 font-serif text-3xl">{c.value}</p>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {cards.map((card) => (
+          <div key={card.label} className="rounded-2xl border bg-white p-5 shadow-sm">
+            <div className="flex items-start justify-between gap-4"><div><p className="text-sm font-bold text-muted-foreground">{card.label}</p><p className="mt-2 text-3xl font-black text-slate-950">{card.value}</p></div><span className={`flex size-11 items-center justify-center rounded-xl ${card.tone}`}><card.icon className="size-5" /></span></div>
+            <p className="mt-4 border-t pt-3 text-xs text-muted-foreground">{card.note}</p>
           </div>
         ))}
       </div>
 
-      <div className="flex flex-wrap gap-3">
-        <Link to="/admin/products" className="border bg-card px-4 py-2 text-sm underline-offset-4 hover:underline">
-          Manage products
-        </Link>
-        <Link to="/admin/orders" className="border bg-card px-4 py-2 text-sm underline-offset-4 hover:underline">
-          View orders
-        </Link>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <div className="rounded-2xl bg-[#2b1207] p-6 text-white"><p className="text-sm font-bold text-amber-300">Catalog setup</p><h2 className="mt-2 text-2xl font-black">Build your book collection</h2><p className="mt-2 max-w-lg text-sm leading-6 text-white/65">Create categories first, then assign every book to the right shelf so customers can browse by category or choose All.</p><div className="mt-5 flex flex-wrap gap-2"><Link to="/admin/categories" className="rounded-lg bg-white px-4 py-2.5 text-sm font-extrabold text-primary">Manage categories</Link><Link to="/admin/products" className="rounded-lg border border-white/20 px-4 py-2.5 text-sm font-extrabold text-white">Add a book</Link></div></div>
+        <div className="rounded-2xl border bg-white p-6 shadow-sm"><p className="text-sm font-bold text-primary">Manual order workflow</p><h2 className="mt-2 text-2xl font-black">Fulfil customer orders</h2><p className="mt-2 max-w-lg text-sm leading-6 text-muted-foreground">Review payment status, arrange delivery manually, then add the courier and tracking details for the customer.</p><Link to="/admin/orders" className="mt-5 inline-flex rounded-lg bg-primary px-4 py-2.5 text-sm font-extrabold text-white">View orders</Link></div>
       </div>
     </div>
   );

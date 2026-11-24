@@ -9,7 +9,7 @@ export const Route = createFileRoute("/admin/login")({
   ssr: false,
   head: () => ({
     meta: [
-      { title: "Admin login — Snacelace" },
+      { title: "Admin login — Satwika Book Store" },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -49,12 +49,14 @@ function AdminLogin() {
   };
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-secondary/50 px-4">
-      <form onSubmit={onSubmit} className="w-full max-w-md space-y-5 border bg-card p-8 shadow-sm">
+    <div className="flex min-h-screen items-center justify-center bg-[#2b1207] px-4 py-10">
+      <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(217,154,39,.24),transparent_40%)]" />
+      <form onSubmit={onSubmit} className="relative w-full max-w-md space-y-5 rounded-3xl border border-white/10 bg-white p-7 shadow-2xl sm:p-9">
         <div>
-          <p className="text-xs tracking-wider text-muted-foreground uppercase">Snacelace</p>
-          <h1 className="mt-1 font-serif text-3xl">Admin login</h1>
-          <p className="mt-2 text-sm text-muted-foreground">Sign in with your Supabase admin account.</p>
+          <img src="/satwika-logo.svg" alt="Satwika Book Store" className="mx-auto h-36 w-auto" />
+          <p className="mt-5 text-center text-xs font-extrabold tracking-[0.16em] text-primary uppercase">Satwika Book Store</p>
+          <h1 className="mt-2 text-3xl font-black">Admin sign in</h1>
+          <p className="mt-2 text-sm text-muted-foreground">Manage categories, books, stock and customer orders.</p>
         </div>
         <label className="block text-xs tracking-wider uppercase">
           Email
@@ -63,7 +65,7 @@ function AdminLogin() {
             required
             value={email}
             onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 h-11 w-full border bg-background px-3 text-sm normal-case tracking-normal"
+            className="mt-1 h-11 w-full rounded-xl border bg-background px-3 text-sm normal-case tracking-normal outline-none focus:border-primary focus:ring-4 focus:ring-primary/10"
             autoComplete="username"
           />
         </label>
@@ -74,7 +76,7 @@ function AdminLogin() {
             required
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 h-11 w-full border bg-background px-3 text-sm normal-case tracking-normal"
+            className="mt-1 h-11 w-full rounded-xl border bg-background px-3 text-sm normal-case tracking-normal outline-none focus:border-primary focus:ring-4 focus:ring-primary/10"
             autoComplete="current-password"
           />
         </label>

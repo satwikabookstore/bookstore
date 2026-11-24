@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 920 250" role="img" aria-labelledby="title desc">
+  <title id="title">Satwika Book Store</title>
+  <desc id="desc">SB book monogram with the Satwika Book Store wordmark.</desc>
+  <g transform="translate(8 8) scale(.29)">
+    <path d="M454 345C382 250 318 232 258 237c-65 6-99 45-78 85 24 45 108 49 167 18 70-37 104-103 73-166-33-68-143-89-202-31-55 55-12 130 59 137" fill="none" stroke="#3b1806" stroke-width="34" stroke-linecap="round"/>
+    <path d="M461 124h133c91 0 126 91 64 140-21 17-50 25-87 25h-110V124Zm0 165h128c99 0 142 105 70 158-24 18-55 27-94 27H461V289Z" fill="none" stroke="#3b1806" stroke-width="34" stroke-linejoin="round"/>
+    <path d="M457 466c-38-83-100-129-180-139 91 15 148 57 180 139Zm3 0c38-83 100-129 180-139-91 15-148 57-180 139Z" fill="#d99a27" stroke="#3b1806" stroke-width="10"/>
+    <path d="M565 126v104l23-17 23 17V126Z" fill="#d99a27"/>
+  </g>
+  <text x="250" y="132" fill="#3b1806" font-family="Georgia, 'Times New Roman', serif" font-size="116" letter-spacing="-3">Satwika</text>
+  <path d="M255 160h114M766 160h116" stroke="#d99a27" stroke-width="6" stroke-linecap="round"/>
+  <text x="570" y="181" text-anchor="middle" fill="#3b1806" font-family="Arial, sans-serif" font-size="37" letter-spacing="11">BOOK STORE</text>
+  <path d="M501 207c30-7 53-2 69 13 16-15 39-20 69-13-29 1-53 10-69 27-16-17-40-26-69-27Z" fill="#d99a27"/>
+</svg>

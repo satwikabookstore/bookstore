@@ -1,204 +1,165 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { Lock, RotateCcw, Truck, PackageCheck } from "lucide-react";
-import { useState } from "react";
-import { toast } from "sonner";
+import { BookHeart, BookOpen, Search, ShieldCheck, Sparkles, Truck } from "lucide-react";
 import { z } from "zod";
-import { Button } from "@/components/ui/button";
-import { ProductCard } from "@/components/site/bits";
-import { OnYouGallery } from "@/components/site/OnYouGallery";
+import { BookCatalog } from "@/components/site/BookCatalog";
 import { useCatalog } from "@/lib/catalog";
-import { heroImage } from "@/lib/products";
+import { makeBookCover } from "@/lib/products";
+
+const homeSearch = z.object({
+  category: z.string().optional(),
+  q: z.string().optional(),
+});
 
 export const Route = createFileRoute("/")({
+  validateSearch: homeSearch,
   head: () => ({
     meta: [
-      { title: "Snacelace — Serpent necklaces in gold & silver" },
+      { title: "Satwika Book Store — Books for every reader" },
       {
         name: "description",
-        content: "Waterproof, hypoallergenic serpent necklaces. Free tracked shipping and 30-day returns.",
+        content: "Shop current affairs, history, polity, geography and competitive-exam books with secure payments and delivery across India.",
       },
-      { property: "og:title", content: "Snacelace — Jewelry for a higher you" },
-      {
-        property: "og:description",
-        content: "Waterproof, hypoallergenic serpent necklaces in 18k gold and silver.",
-      },
+      { property: "og:title", content: "Satwika Book Store — Books for every reader" },
+      { property: "og:description", content: "Discover trusted books at honest prices, delivered across India." },
     ],
   }),
   component: Home,
 });
 
-const trust = [
-  { icon: Truck, title: "Free shipping", text: "On orders over $75, worldwide" },
-  { icon: RotateCcw, title: "30-day returns", text: "Money back, no questions asked" },
-  { icon: Lock, title: "Secure payment", text: "Encrypted, trusted checkout" },
-  { icon: PackageCheck, title: "Tracked delivery", text: "Follow your order every step" },
-];
-
 function Home() {
-  const { products, loading, error, refresh } = useCatalog();
+  const search = Route.useSearch();
+  const { products, categories } = useCatalog();
+  const heroBooks = [...products]
+    .sort((a, b) => Number(Boolean(b.featured)) - Number(Boolean(a.featured)))
+    .slice(0, 3);
+  const heroCovers = heroBooks.length
+    ? heroBooks.map((book) => ({ image: book.images[0], name: book.name }))
+    : [
+        { image: makeBookCover("Current Affairs 2027", "Editorial Board", "current-affairs"), name: "Current Affairs 2027" },
+        { image: makeBookCover("Indian Polity", "Study Circle", "polity"), name: "Indian Polity" },
+        { image: makeBookCover("Modern India", "A. Deshmukh", "history"), name: "Modern India" },
+      ];
+
   return (
     <>
-      <section className="relative">
-        <img
-          src={heroImage}
-          alt="Gold serpent necklace worn on collarbone"
-          width={1600}
-          height={1008}
-          className="h-[78vh] min-h-[520px] w-full object-cover"
-        />
-        <div className="absolute inset-0 bg-gradient-to-r from-ink/70 via-ink/30 to-transparent" />
-        <div className="absolute inset-0 mx-auto flex max-w-7xl items-center px-4 md:px-8">
-          <div className="max-w-lg animate-fade-up text-ink-foreground">
-            <p className="eyebrow">New · The Serpent Collection</p>
-            <h1 className="mt-4 text-5xl leading-[1.05] md:text-7xl">
-              Jewelry for a <em className="text-gradient-gold">higher</em> you
-            </h1>
-            <p className="mt-5 max-w-md text-sm leading-relaxed opacity-85 md:text-base">
-              Sculpted serpent necklaces in waterproof 18k gold and sterling-tone silver. Made to be
-              worn every day.
+      <section className="relative overflow-hidden bg-[#2b1207] text-white">
+        <div className="absolute -right-32 -top-32 size-[34rem] rounded-full bg-amber-500/15 blur-3xl" />
+        <div className="absolute -bottom-48 left-1/4 size-[32rem] rounded-full bg-orange-400/15 blur-3xl" />
+        <div className="relative mx-auto grid min-h-[610px] max-w-7xl items-center gap-12 px-4 py-16 lg:grid-cols-[1.05fr_.95fr] lg:px-8 lg:py-20">
+          <div className="max-w-2xl animate-fade-up">
+            <p className="inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/10 px-4 py-2 text-xs font-bold text-amber-300">
+              <Sparkles className="size-4" /> New editions added every week
             </p>
-            <Button asChild variant="gold" size="lg" className="mt-8">
-              <Link to="/shop">Shop the collection</Link>
-            </Button>
+            <h1 className="mt-6 font-sans text-4xl font-black leading-[1.06] tracking-tight sm:text-5xl lg:text-6xl">
+              The right book can change your <span className="text-amber-300">future.</span>
+            </h1>
+            <p className="mt-6 max-w-xl text-base leading-7 text-white/72 md:text-lg">
+              Current affairs, reference books and competitive-exam essentials—carefully selected, fairly priced and delivered to your door.
+            </p>
+            <form action="/shop" method="get" className="relative mt-8 max-w-xl">
+              <Search className="pointer-events-none absolute left-4 top-1/2 size-5 -translate-y-1/2 text-slate-500" />
+              <input
+                type="search"
+                name="q"
+                placeholder="What do you want to learn today?"
+                className="h-14 w-full rounded-2xl bg-white pl-12 pr-32 text-sm text-slate-950 shadow-2xl outline-none ring-4 ring-white/5 placeholder:text-slate-500 focus:ring-amber-300/30"
+              />
+              <button type="submit" className="absolute right-1.5 top-1.5 h-11 rounded-xl bg-primary px-5 text-sm font-extrabold text-white transition hover:bg-[#572b0d]">
+                Search
+              </button>
+            </form>
+            <div className="mt-8 flex flex-wrap gap-x-8 gap-y-4 text-sm text-white/65">
+              <span><strong className="block text-xl font-black text-white">500+</strong> curated titles</span>
+              <span><strong className="block text-xl font-black text-white">30+</strong> trusted publishers</span>
+              <span><strong className="block text-xl font-black text-white">4.8/5</strong> reader rating</span>
+            </div>
           </div>
+
+          <div className="relative hidden h-[475px] lg:block" aria-label="Featured book covers">
+            <div className="absolute inset-12 rounded-[2.5rem] border border-amber-300/15 bg-gradient-to-br from-amber-200/10 via-white/5 to-orange-950/10 shadow-2xl backdrop-blur" />
+            {heroCovers.map((book, index) => (
+              <img
+                key={book.name}
+                src={book.image}
+                alt={`${book.name} cover`}
+                className={`absolute top-1/2 aspect-[3/4] w-[235px] -translate-y-1/2 rounded-lg object-cover shadow-2xl shadow-black/40 ring-1 ring-amber-100/25 ${
+                  index === 0 ? "left-1/2 z-20 -translate-x-1/2 -rotate-2" : index === 1 ? "left-7 z-10 -rotate-12 scale-90" : "right-7 z-10 rotate-12 scale-90"
+                }`}
+                width={720}
+                height={960}
+              />
+            ))}
+            <div className="absolute bottom-3 right-2 z-30 rounded-2xl border border-amber-200/50 bg-[#f1cf7a] px-5 py-3 text-center text-[#2b1207] shadow-xl shadow-black/25">
+              <strong className="block text-2xl font-black">Up to 40%</strong><span className="text-xs font-bold">off selected books</span>
+            </div>
+          </div>
+        </div>
+        <a href="#shop" className="absolute bottom-5 left-1/2 hidden -translate-x-1/2 text-xs font-bold text-white/55 hover:text-white md:block">
+          Explore books
+        </a>
+      </section>
+
+      <section className="border-b bg-white">
+        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-y-6 px-4 py-7 sm:grid-cols-4 lg:px-8">
+          <Benefit icon={Truck} title="Fast delivery" text="Track every order" />
+          <Benefit icon={ShieldCheck} title="Secure checkout" text="UPI, cards & net banking" />
+          <Benefit icon={BookHeart} title="Quality editions" text="Curated by readers" />
+          <Benefit icon={BookOpen} title="Easy discovery" text="Browse every category" />
         </div>
       </section>
 
-      <section className="border-b">
-        <div className="mx-auto grid max-w-7xl grid-cols-2 gap-6 px-4 py-10 md:grid-cols-4 md:px-8">
-          {trust.map((t) => (
-            <div key={t.title} className="flex flex-col items-center gap-2 text-center">
-              <t.icon className="size-6 text-primary" strokeWidth={1.3} />
-              <p className="font-serif text-lg">{t.title}</p>
-              <p className="text-xs text-muted-foreground">{t.text}</p>
-            </div>
+      <section className="mx-auto max-w-7xl px-4 py-14 lg:px-8">
+        <div className="flex items-end justify-between gap-4">
+          <div><p className="eyebrow">Find your shelf</p><h2 className="mt-2 text-3xl font-bold text-slate-950">Shop by category</h2></div>
+          <Link to="/shop" className="hidden text-sm font-extrabold text-primary underline-offset-4 hover:underline sm:block">View all books</Link>
+        </div>
+        <div className="mt-7 grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-6">
+          {categories.filter((item) => item.active !== false).slice(0, 6).map((category, index) => (
+            <a
+              key={category.id}
+              href={`/?category=${encodeURIComponent(category.slug)}#shop`}
+              className="group rounded-2xl border bg-white p-4 transition hover:-translate-y-1 hover:border-primary/30 hover:shadow-lg"
+            >
+              <span className={`flex size-11 items-center justify-center rounded-xl text-lg font-black ${categoryColors[index % categoryColors.length]}`}>
+                {category.name.slice(0, 1).toUpperCase()}
+              </span>
+              <strong className="mt-4 block text-sm text-slate-900 group-hover:text-primary">{category.name}</strong>
+              <span className="mt-1 block text-xs text-muted-foreground">{products.filter((product) => product.category === category.slug).length} books</span>
+            </a>
           ))}
         </div>
       </section>
 
-      {(() => {
-        const highlight = products.find((p) => p.highlight);
-        if (!highlight) return null;
-        return (
-          <section className="relative overflow-hidden bg-ink text-ink-foreground">
-            <div className="mx-auto grid max-w-7xl lg:grid-cols-2">
-              <Link to="/snakelace" className="relative block min-h-[420px] lg:min-h-[560px]">
-                <img
-                  src={highlight.images[0]}
-                  alt={highlight.name}
-                  className="absolute inset-0 size-full object-cover transition-transform duration-700 hover:scale-105"
-                  width={1200}
-                  height={1200}
-                />
-              </Link>
-              <div className="flex flex-col justify-center px-4 py-16 md:px-12 md:py-20">
-                <p className="text-xs tracking-[0.3em] text-gold uppercase">Highlight drop</p>
-                <h2 className="mt-4 font-serif text-4xl md:text-6xl">{highlight.name}</h2>
-                <p className="mt-4 max-w-md text-sm leading-relaxed text-ink-foreground/80 md:text-base">
-                  {highlight.tagline}. Images, two films, and a direct buy link for social.
-                </p>
-                <div className="mt-8 flex flex-wrap gap-3">
-                  <Button asChild variant="gold" size="lg">
-                    <Link to="/snakelace">Explore Snakelace</Link>
-                  </Button>
-                  <Button
-                    asChild
-                    variant="outline"
-                    size="lg"
-                    className="border-ink-foreground/35 bg-transparent text-ink-foreground hover:bg-ink-foreground/10"
-                  >
-                    <Link to="/products/$slug" params={{ slug: highlight.slug }}>
-                      Shop now
-                    </Link>
-                  </Button>
-                </div>
-              </div>
-            </div>
-          </section>
-        );
-      })()}
+      <div className="mx-auto max-w-7xl px-4 pb-12 lg:px-8">
+        <BookCatalog initialCategory={search.category} initialQuery={search.q} syncUrl heading="Books readers love" />
+      </div>
 
-      <section className="mx-auto max-w-7xl px-4 py-20 md:px-8">
-        <div className="mb-12 text-center">
-          <p className="eyebrow">Bestsellers</p>
-          <h2 className="mt-3 text-4xl md:text-5xl">Featured pieces</h2>
-        </div>
-        {loading ? (
-          <div className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-3" aria-busy="true" aria-label="Loading featured pieces">
-            {[0, 1, 2].map((item) => (
-              <div key={item} className="animate-pulse">
-                <div className="aspect-square bg-muted" />
-                <div className="mx-auto mt-4 h-4 w-2/3 bg-muted" />
-                <div className="mx-auto mt-2 h-3 w-1/3 bg-muted" />
-              </div>
-            ))}
+      <section className="mx-auto max-w-7xl px-4 pb-4 lg:px-8">
+        <div className="overflow-hidden rounded-3xl bg-gradient-to-r from-primary to-[#7a4217] px-6 py-10 text-white md:px-12 md:py-12">
+          <div className="flex flex-col items-start justify-between gap-6 md:flex-row md:items-center">
+            <div><p className="text-sm font-bold text-amber-300">Need help finding a book?</p><h2 className="mt-2 text-3xl font-black">Tell us your exam or subject.</h2><p className="mt-2 text-white/70">Our team will help you choose the right edition.</p></div>
+            <Link to="/contact" className="rounded-xl bg-white px-6 py-3 text-sm font-extrabold text-primary shadow-xl transition hover:-translate-y-0.5">Talk to our book team</Link>
           </div>
-        ) : error ? (
-          <div className="text-center" role="alert">
-            <p className="text-sm text-destructive">{error}</p>
-            <Button className="mt-4" variant="ink" type="button" onClick={() => void refresh()}>
-              Try again
-            </Button>
-          </div>
-        ) : products.length === 0 ? (
-          <p className="text-center text-sm text-muted-foreground">No pieces are available right now.</p>
-        ) : (
-          <div className="grid grid-cols-2 gap-x-5 gap-y-12 md:grid-cols-3">
-            {products.map((p) => (
-              <ProductCard key={p.slug} product={p} />
-            ))}
-          </div>
-        )}
-        <div className="mt-12 text-center">
-          <Button asChild variant="ink" size="lg">
-            <Link to="/shop">View all</Link>
-          </Button>
         </div>
       </section>
-
-      <OnYouGallery />
-
-      <Newsletter />
     </>
   );
 }
 
-const emailSchema = z.string().trim().email().max(255);
+const categoryColors = [
+  "bg-indigo-100 text-indigo-700",
+  "bg-amber-100 text-amber-800",
+  "bg-emerald-100 text-emerald-700",
+  "bg-rose-100 text-rose-700",
+  "bg-sky-100 text-sky-700",
+  "bg-violet-100 text-violet-700",
+];
 
-function Newsletter() {
-  const [email, setEmail] = useState("");
+function Benefit({ icon: Icon, title, text }: { icon: typeof Truck; title: string; text: string }) {
   return (
-    <section className="mx-auto max-w-2xl px-4 text-center">
-      <p className="eyebrow">The inner circle</p>
-      <h2 className="mt-3 text-4xl">Early access & quiet drops</h2>
-      <p className="mt-3 text-sm text-muted-foreground">
-        One thoughtful email a month. No spam, unsubscribe anytime.
-      </p>
-      <form
-        className="mt-6 flex flex-col gap-2 sm:flex-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          if (!emailSchema.safeParse(email).success) {
-            toast.error("Please enter a valid email");
-            return;
-          }
-          toast.success("You're on the list");
-          setEmail("");
-        }}
-      >
-        <input
-          type="email"
-          required
-          value={email}
-          onChange={(e) => setEmail(e.target.value)}
-          placeholder="Your email"
-          className="h-12 flex-1 border bg-card px-4 text-sm"
-          maxLength={255}
-        />
-        <Button variant="ink" size="lg" type="submit">
-          Subscribe
-        </Button>
-      </form>
-    </section>
+    <div className="flex items-center gap-3 border-r px-2 last:border-0 sm:justify-center">
+      <span className="flex size-10 shrink-0 items-center justify-center rounded-full bg-primary/10 text-primary"><Icon className="size-5" /></span>
+      <span><strong className="block text-sm text-slate-900">{title}</strong><span className="text-xs text-muted-foreground">{text}</span></span>
+    </div>
   );
 }

@@ -1,12 +1,11 @@
 {
-  "name": "snacelace-payments-server",
+  "name": "satwika-book-store-api",
   "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "node --watch server.js",
-    "start": "node server.js",
-    "delhivery:warehouse": "node scripts/delhivery-warehouse.js"
+    "start": "node server.js"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.118.0",

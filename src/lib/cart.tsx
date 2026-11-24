@@ -4,9 +4,9 @@ import { useCatalog } from "./catalog";
 export interface CartLine {
   id: string;
   slug: string;
-  finish: string;
-  style: string;
-  length: string;
+  finish?: string;
+  style?: string;
+  length?: string;
   qty: number;
 }
 
@@ -23,7 +23,7 @@ interface Ctx {
 }
 
 const CartContext = createContext<Ctx | null>(null);
-const KEY = "snacelace-cart";
+const KEY = "satwika-book-store-cart";
 
 export function CartProvider({ children }: { children: ReactNode }) {
   const { getProduct } = useCatalog();
@@ -45,7 +45,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   }, [lines, loaded]);
 
   const add: Ctx["add"] = (l) => {
-    const id = `${l.slug}|${l.finish}|${l.style}|${l.length}`;
+    const id = l.slug;
     setLines((prev) => {
       const ex = prev.find((p) => p.id === id);
       if (ex) return prev.map((p) => (p.id === id ? { ...p, qty: Math.min(10, p.qty + l.qty) } : p));

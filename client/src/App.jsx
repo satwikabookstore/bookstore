@@ -90,7 +90,7 @@ export default function App() {
         key,
         amount: order.amount,
         currency: order.currency,
-        name: "Snacelace",
+        name: "Satwika Book Store",
         description: "Test checkout (sandbox)",
         order_id: order.id,
         handler: async (response) => {

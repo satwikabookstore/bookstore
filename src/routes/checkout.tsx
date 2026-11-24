@@ -6,22 +6,21 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { PaymentIcons } from "@/components/site/PaymentIcons";
 import { useCart } from "@/lib/cart";
-import { FALLBACK_RATES, useCurrency } from "@/lib/currency";
+import { useCustomerAuth } from "@/lib/customer-auth";
+import { FALLBACK_RATES, formatInrPaise, useCurrency } from "@/lib/currency";
 import { detectIsIndia, isIndiaCountryName } from "@/lib/india";
 import { apiUrl } from "@/lib/api";
 import { useCatalog } from "@/lib/catalog";
 import { FREE_SHIPPING_USD } from "@/lib/products";
-import { formatInrPaise } from "@/lib/cod-copy";
 import { hasRazorpayKey, loadRazorpayKey, openRazorpayCheckout } from "@/lib/razorpay-checkout";
-import { cn } from "@/lib/utils";
 
 export const Route = createFileRoute("/checkout")({
   head: () => ({
     meta: [
-      { title: "Secure checkout — Snacelace" },
-      { name: "description", content: "Complete your Snacelace order securely." },
-      { property: "og:title", content: "Secure checkout — Snacelace" },
-      { property: "og:description", content: "Complete your Snacelace order securely." },
+      { title: "Secure checkout — Satwika Book Store" },
+      { name: "description", content: "Complete your Satwika Book Store order securely." },
+      { property: "og:title", content: "Secure checkout — Satwika Book Store" },
+      { property: "og:description", content: "Complete your book order securely." },
       { name: "robots", content: "noindex" },
     ],
   }),
@@ -39,17 +38,7 @@ const schema = z.object({
   state: z.string().trim().max(80).optional(),
 });
 
-type MethodId = "razorpay" | "cod_advance" | "paypal";
-
-type CodCheckout = {
-  offered: boolean;
-  enabled: boolean;
-  advance_paise: number;
-  balance_due_paise: number;
-  order_total_paise: number;
-  terms: string;
-  message: string | null;
-};
+type MethodId = "razorpay";
 
 function paiseToUsd(paise: number) {
   return paise / 100 / FALLBACK_RATES.INR;
@@ -66,23 +55,13 @@ function worldwideClientQuote(subtotalUsd: number): ShippingQuote {
     subtotal_paise: subtotalPaise,
     order_total_paise: orderTotal,
     free_shipping: free,
-    courier_name: "Worldwide shipping",
-    etd: "5–8 business days",
+    courier_name: "Manual fulfilment",
+    etd: "Tracking is shared after dispatch",
     estimated_delivery_days: 7,
     prepaid: true,
-    cod: orderTotal > 10000,
+    cod: false,
     charge_known: true,
-    delhivery_serviceable: false,
     free_shipping_threshold_paise: Math.round(FREE_SHIPPING_USD * FALLBACK_RATES.INR * 100),
-    cod_checkout: {
-      offered: orderTotal > 10000,
-      enabled: true,
-      advance_paise: 10000,
-      balance_due_paise: Math.max(0, orderTotal - 10000),
-      order_total_paise: orderTotal,
-      terms: "I agree the advance is non-refundable if I refuse delivery",
-      message: orderTotal > 10000 ? null : "This order is paid in full because it is within the advance.",
-    },
   };
 }
 
@@ -98,10 +77,8 @@ type ShippingQuote = {
   prepaid?: boolean;
   cod?: boolean;
   charge_known?: boolean;
-  delhivery_serviceable?: boolean;
   serviceable?: boolean;
   error?: string;
-  cod_checkout?: CodCheckout;
 };
 
 function Checkout() {
@@ -109,6 +86,7 @@ function Checkout() {
   const { getProduct, loading: catalogLoading } = useCatalog();
   const { format, currency } = useCurrency();
   const navigate = useNavigate();
+  const { session, ready: authReady, phone: authPhone, requireLogin } = useCustomerAuth();
   const [isIndia, setIsIndia] = useState(false);
   const [paying, setPaying] = useState(false);
   const [quoteLoading, setQuoteLoading] = useState(false);
@@ -124,8 +102,6 @@ function Checkout() {
     country: "",
     phone: "",
   });
-  const [method, setMethod] = useState<MethodId>("razorpay");
-  const [codTermsAccepted, setCodTermsAccepted] = useState(false);
   const [razorpayReady, setRazorpayReady] = useState(hasRazorpayKey);
   const [couponInput, setCouponInput] = useState("");
   const [couponBusy, setCouponBusy] = useState(false);
@@ -135,6 +111,14 @@ function Checkout() {
   useEffect(() => {
     void loadRazorpayKey().then((key) => setRazorpayReady(Boolean(key)));
   }, []);
+
+  useEffect(() => {
+    if (authReady && !session) requireLogin();
+  }, [authReady, session, requireLogin]);
+
+  useEffect(() => {
+    if (authPhone) setForm((f) => (f.phone ? f : { ...f, phone: authPhone.replace(/^\+91/, "") }));
+  }, [authPhone]);
 
   const showIndiaCheckout = isIndia || isIndiaCountryName(form.country);
 
@@ -166,7 +150,6 @@ function Checkout() {
       if (india) {
         setForm((f) => ({ ...f, country: f.country || "India" }));
       }
-      setMethod("razorpay");
     });
     return () => {
       alive = false;
@@ -175,82 +158,28 @@ function Checkout() {
   }, []);
 
   useEffect(() => {
-    if (isIndiaCountryName(form.country)) {
-      setMethod((current) => (current === "paypal" ? "razorpay" : current));
-    }
-  }, [form.country]);
-
-  useEffect(() => {
-    const indiaAddress = showIndiaCheckout;
-    const pin = form.postal.replace(/\D/g, "").slice(0, 6);
-    const postalReady = indiaAddress ? pin.length === 6 : form.postal.trim().length >= 2;
-    if (!postalReady) {
-      setQuote(null);
-      setQuoteError(null);
-      return;
-    }
-
-    let cancelled = false;
-    const t = setTimeout(() => {
-      void (async () => {
-        setQuoteLoading(true);
-        setQuoteError(null);
-        try {
-          const res = await fetch(apiUrl("/api/shipping/rates"), {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              pincode: indiaAddress ? pin : form.postal.trim(),
-              cart: lines.map((l) => ({ productId: l.slug, qty: l.qty })),
-              address: { country: form.country, postal: form.postal },
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (cancelled) return;
-          if (data.serviceable === false) {
-            setQuote(null);
-            setQuoteError(typeof data.error === "string" ? data.error : "Delhivery does not deliver to this PIN code");
-            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
-            return;
-          }
-          if (!res.ok || typeof data.shipping_charge_paise !== "number") {
-            setQuote(worldwideClientQuote(subtotalUsd));
-            setQuoteError(null);
-            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
-            return;
-          }
-          const next = data as ShippingQuote;
-          setQuote(next);
-          setQuoteError(null);
-          if (!next.cod_checkout?.offered) {
-            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
-          }
-        } catch {
-          if (!cancelled) {
-            setQuote(worldwideClientQuote(subtotalUsd));
-            setQuoteError(null);
-            setMethod((current) => (current === "cod_advance" ? "razorpay" : current));
-          }
-        } finally {
-          if (!cancelled) setQuoteLoading(false);
-        }
-      })();
-    }, 400);
-
-    return () => {
-      cancelled = true;
-      clearTimeout(t);
-    };
-  }, [showIndiaCheckout, form.postal, form.country, lines, subtotalUsd]);
+    setQuoteLoading(false);
+    setQuoteError(null);
+    setQuote(worldwideClientQuote(subtotalUsd));
+  }, [subtotalUsd]);
 
   if (catalogLoading && lines.length > 0) {
     return <div className="py-32 text-center text-muted-foreground">Loading checkout…</div>;
   }
 
+  if (!authReady || !session) {
+    return (
+      <div className="py-32 text-center text-muted-foreground">
+        <p>Please log in with your mobile number to continue.</p>
+        <Button variant="gold" className="mt-4" onClick={() => requireLogin()}>Login to continue</Button>
+      </div>
+    );
+  }
+
   if (lines.length === 0) {
     return (
       <div className="py-32 text-center">
-        <p className="text-muted-foreground">Your bag is empty.</p>
+        <p className="text-muted-foreground">Your cart is empty.</p>
         <Link to="/shop" className="mt-4 inline-block underline">
           Continue shopping
         </Link>
@@ -286,14 +215,14 @@ function Checkout() {
       createdAt: new Date().toISOString(),
       indiaCustomer: showIndiaCheckout,
       paymentId: extra?.paymentId ?? null,
-      paymentMode: extra?.paymentMode ?? (orderMethod === "cod_advance" ? "cod_advance" : "prepaid"),
+      paymentMode: extra?.paymentMode ?? "prepaid",
       advancePaise: extra?.advancePaise ?? 0,
       balanceDuePaise: extra?.balanceDuePaise ?? 0,
       totalPaise: extra?.totalPaise ?? null,
       confirmationMessage: extra?.confirmationMessage ?? null,
       trackingHint: true,
     };
-    localStorage.setItem(`snacelace-order-${order.number}`, JSON.stringify(order));
+    localStorage.setItem(`satwika-book-store-order-${order.number}`, JSON.stringify(order));
     return order.number;
   };
 
@@ -322,21 +251,9 @@ function Checkout() {
     return true;
   };
 
-  const payRazorpay = async (paymentMode: "prepaid" | "cod_advance") => {
+  const payRazorpay = async () => {
     if (!validateForm()) return;
-    if (paymentMode === "cod_advance" && !quote?.cod_checkout?.offered) {
-      toast.error(quote?.cod_checkout?.message || "COD not available for this pincode");
-      return;
-    }
-    if (paymentMode === "cod_advance" && !codTermsAccepted) {
-      toast.error("Confirm the advance terms to use Cash on Delivery");
-      return;
-    }
-    if (paymentMode === "cod_advance" && !form.state.trim()) {
-      toast.error("State is required for Cash on Delivery");
-      return;
-    }
-    if (paymentMode === "prepaid" && quote && quote.prepaid === false) {
+    if (quote && quote.prepaid === false) {
       toast.error("Prepaid delivery is not available for this pincode");
       return;
     }
@@ -361,9 +278,8 @@ function Checkout() {
             ...(form.state ? { state: form.state } : {}),
           },
         },
-        paymentMode,
+        paymentMode: "prepaid",
         idempotencyKey: crypto.randomUUID(),
-        codTermsAccepted: paymentMode === "cod_advance" && codTermsAccepted,
         couponCode: coupon?.code,
       });
 
@@ -377,7 +293,7 @@ function Checkout() {
       }
 
       const orderNumber = saveOrder(
-        result.paymentMode === "cod_advance" ? "cod_advance" : "razorpay",
+        "razorpay",
         "paid_verified",
         result.orderNumber,
         {
@@ -401,17 +317,9 @@ function Checkout() {
     }
   };
 
-  const submitOther = (e: React.FormEvent) => {
+  const submitCheckout = (e: React.FormEvent) => {
     e.preventDefault();
-    if (method === "razorpay" || method === "cod_advance") {
-      void payRazorpay(method === "cod_advance" ? "cod_advance" : "prepaid");
-      return;
-    }
-    if (!validateForm()) return;
-    toast.message("PayPal not connected yet");
-    const number = saveOrder("paypal", "awaiting_payment_setup");
-    clear();
-    navigate({ to: "/order-confirmation", search: { order: number } });
+    void payRazorpay();
   };
 
   const field = (k: keyof typeof form, label: string, type = "text") => (
@@ -437,7 +345,7 @@ function Checkout() {
 
   return (
     <div className="mx-auto grid max-w-6xl gap-12 px-4 py-12 md:grid-cols-[1fr_380px]">
-      <form onSubmit={submitOther} className="space-y-8">
+      <form onSubmit={submitCheckout} className="space-y-8">
         <div className="flex items-center justify-between gap-4">
           <h1 className="text-4xl">Checkout</h1>
           <span className="flex items-center gap-1 text-xs text-success">
@@ -466,11 +374,10 @@ function Checkout() {
             {quote && !quoteError && (
               <div className="mt-2 space-y-1">
                 <p>
-                  {quote.delhivery_serviceable ? quote.courier_name || "Delhivery" : "We ship worldwide."}
-                  {quote.prepaid ? " · Prepaid" : ""}
-                  {quote.cod ? " · COD available" : ""}
+                  Shipping is arranged manually by the store
+                  {quote.prepaid ? " · Online payment" : ""}
                 </p>
-                {quote.etd ? <p>Estimated delivery: {quote.etd}</p> : null}
+                {quote.etd ? <p>{quote.etd}</p> : null}
                 <p className="text-muted-foreground">
                   Shipping:{" "}
                   {quote.free_shipping
@@ -501,49 +408,14 @@ function Checkout() {
         <section className="space-y-4">
           <h2 className="text-2xl">Payment</h2>
 
-          {method !== "paypal" ? (
-            <IndiaPayment
-              method={method}
-              setMethod={setMethod}
-              quote={quote}
-              quoteError={quoteError}
-              paying={paying}
-              payablePaise={payablePaise}
-              codTermsAccepted={codTermsAccepted}
-              setCodTermsAccepted={setCodTermsAccepted}
-              razorpayReady={razorpayReady}
-              onPay={(mode) => {
-                setMethod(mode);
-                void payRazorpay(mode);
-              }}
-            />
-          ) : (
-            <>
-              <label
-                className={cn(
-                  "flex cursor-pointer items-start gap-3 border p-4 transition-colors",
-                  method === "paypal" ? "border-foreground bg-accent/30" : "hover:border-foreground/40",
-                )}
-              >
-                <input
-                  type="radio"
-                  name="method"
-                  checked={method === "paypal"}
-                  onChange={() => setMethod("paypal")}
-                  className="mt-1 accent-primary"
-                />
-                <span>
-                  <span className="text-sm font-medium">PayPal</span>
-                  <span className="mt-1 block text-xs text-muted-foreground">
-                    PayPal balance or linked cards
-                  </span>
-                </span>
-              </label>
-              <Button variant="gold" size="lg" type="submit" className="w-full" disabled={paying}>
-                Pay with PayPal · {format(totalUsd)}
-              </Button>
-            </>
-          )}
+          <OnlinePayment
+            quote={quote}
+            quoteError={quoteError}
+            paying={paying}
+            payablePaise={payablePaise}
+            razorpayReady={razorpayReady}
+            onPay={() => void payRazorpay()}
+          />
         </section>
 
         <PaymentIcons />
@@ -613,7 +485,7 @@ function Checkout() {
                   {p.name} × {l.qty}
                 </p>
                 <p className="text-xs text-muted-foreground capitalize">
-                  {l.finish} · {l.length}
+                  {p.author || p.publisher || "Book"}
                 </p>
               </div>
               <p>{format(p.priceUsd * l.qty)}</p>
@@ -657,125 +529,54 @@ function Checkout() {
   );
 }
 
-function IndiaPayment({
-  method,
-  setMethod,
+function OnlinePayment({
   quote,
   quoteError,
   paying,
   payablePaise,
-  codTermsAccepted,
-  setCodTermsAccepted,
   razorpayReady,
   onPay,
 }: {
-  method: MethodId;
-  setMethod: (method: MethodId) => void;
   quote: ShippingQuote | null;
   quoteError: string | null;
   paying: boolean;
   payablePaise: number;
-  codTermsAccepted: boolean;
-  setCodTermsAccepted: (value: boolean) => void;
   razorpayReady: boolean;
-  onPay: (mode: "prepaid" | "cod_advance") => void;
+  onPay: () => void;
 }) {
   const { format, currency } = useCurrency();
   const showMoney = (paise: number) => (currency === "INR" ? formatInrPaise(paise) : format(paiseToUsd(paise)));
-  const offer = quote?.cod_checkout;
-  const codOffered = Boolean(offer?.offered) && payablePaise > (offer?.advance_paise ?? 10000);
   const prepaidReady = Boolean(quote) && quote?.prepaid !== false && !quoteError;
   const fullLabel = showMoney(payablePaise);
-  const advanceLabel = offer ? showMoney(offer.advance_paise) : showMoney(10000);
-  const balancePaise = Math.max(0, payablePaise - (offer?.advance_paise ?? 10000));
 
   return (
     <div className="space-y-3">
-      <label
-        className={cn(
-          "flex cursor-pointer items-start gap-3 border p-4",
-          method === "razorpay" ? "border-foreground bg-accent/30" : "hover:border-foreground/40",
-        )}
-      >
+      <div className="flex items-start gap-3 border border-foreground bg-accent/30 p-4">
         <input
           type="radio"
           name="india-method"
           className="mt-1 accent-primary"
-          checked={method === "razorpay"}
-          onChange={() => setMethod("razorpay")}
+          checked
+          readOnly
+          aria-label="Razorpay online payment selected"
         />
         <span>
-          <span className="text-sm font-medium">Pay full now (Razorpay)</span>
+          <span className="text-sm font-medium">Online payment (Razorpay)</span>
           <span className="mt-1 block text-xs text-muted-foreground">
-            Card, UPI, or netbanking for {fullLabel}.
+            Pay securely by card, UPI, or netbanking. Total: {fullLabel}.
           </span>
         </span>
-      </label>
-
-      <label
-        className={cn(
-          "flex items-start gap-3 border p-4",
-          codOffered ? "cursor-pointer" : "cursor-not-allowed opacity-70",
-          method === "cod_advance" ? "border-foreground bg-accent/30" : "hover:border-foreground/40",
-        )}
-      >
-        <input
-          type="radio"
-          name="india-method"
-          className="mt-1 accent-primary"
-          checked={method === "cod_advance"}
-          disabled={!codOffered}
-          onChange={() => setMethod("cod_advance")}
-        />
-        <span>
-          <span className="text-sm font-medium">Cash on Delivery (pay {advanceLabel} now, rest on delivery)</span>
-          <span className="mt-1 block text-xs text-muted-foreground">
-            {codOffered
-              ? `Pay ${advanceLabel} now. The courier collects ${showMoney(balancePaise)}.`
-              : offer?.message || quoteError || "Enter a 6-digit PIN to see if Cash on Delivery is available."}
-          </span>
-        </span>
-      </label>
-
-      {method === "cod_advance" && codOffered && offer && (
-        <div className="space-y-3 border bg-card p-4 text-sm">
-          <div className="flex justify-between">
-            <span>Order total</span>
-            <span>{showMoney(payablePaise)}</span>
-          </div>
-          <div className="flex justify-between">
-            <span>Pay now</span>
-            <span>{showMoney(offer.advance_paise)}</span>
-          </div>
-          <div className="flex justify-between font-medium">
-            <span>Pay on delivery</span>
-            <span>{showMoney(balancePaise)}</span>
-          </div>
-          <label className="flex items-start gap-2 text-xs normal-case tracking-normal">
-            <input
-              type="checkbox"
-              className="mt-0.5 accent-primary"
-              checked={codTermsAccepted}
-              onChange={(e) => setCodTermsAccepted(e.target.checked)}
-            />
-            <span>{offer.terms}</span>
-          </label>
-        </div>
-      )}
+      </div>
 
       <Button
         type="button"
         variant="gold"
         size="lg"
         className="w-full"
-        disabled={paying || !razorpayReady || (method === "cod_advance" ? !codOffered : !prepaidReady)}
-        onClick={() => onPay(method === "cod_advance" ? "cod_advance" : "prepaid")}
+        disabled={paying || !razorpayReady || !prepaidReady}
+        onClick={onPay}
       >
-        {paying
-          ? "Opening Razorpay…"
-          : method === "cod_advance"
-            ? `Pay ${advanceLabel} now`
-            : `Pay ${fullLabel} with Razorpay`}
+        {paying ? "Opening Razorpay…" : `Pay ${fullLabel} with Razorpay`}
       </Button>
       {!razorpayReady && <p className="text-xs text-destructive">Razorpay key is not set on the live site</p>}
     </div>

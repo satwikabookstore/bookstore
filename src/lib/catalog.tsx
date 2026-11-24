@@ -7,11 +7,20 @@ import {
   useState,
   type ReactNode,
 } from "react";
-import { fetchCatalogProducts, fetchPublicReviews, loadPublicProducts, loadPublicReviews, type PublicReview } from "./public-catalog";
-import type { Product, Review } from "./products";
+import {
+  fetchCatalogCategories,
+  fetchCatalogProducts,
+  fetchPublicReviews,
+  loadPublicCategories,
+  loadPublicProducts,
+  loadPublicReviews,
+  type PublicReview,
+} from "./public-catalog";
+import { DEFAULT_CATEGORIES, type BookCategory, type Product, type Review } from "./products";
 
 interface CatalogCtx {
   products: Product[];
+  categories: BookCategory[];
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -56,6 +65,7 @@ async function withDatabaseReviews(products: Product[]): Promise<Product[]> {
 
 export function CatalogProvider({ children }: { children: ReactNode }) {
   const [products, setProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<BookCategory[]>(DEFAULT_CATEGORIES);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -75,11 +85,24 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
           throw apiError;
         }
       }
-      setProducts(await withDatabaseReviews(products));
+      const enriched = await withDatabaseReviews(products);
+      setProducts(enriched);
+      try {
+        let nextCategories: BookCategory[];
+        try {
+          nextCategories = await fetchCatalogCategories();
+        } catch {
+          nextCategories = await loadPublicCategories();
+        }
+        setCategories(nextCategories.length ? nextCategories : deriveCategories(enriched));
+      } catch {
+        setCategories(deriveCategories(enriched));
+      }
       console.info(`Products source: ${source}`);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load products");
       setProducts([]);
+      setCategories(DEFAULT_CATEGORIES);
     } finally {
       setLoading(false);
     }
@@ -92,15 +115,37 @@ export function CatalogProvider({ children }: { children: ReactNode }) {
   const value = useMemo(
     () => ({
       products,
+      categories,
       loading,
       error,
       refresh,
       getProduct: (slug: string) => products.find((p) => p.slug === slug),
     }),
-    [products, loading, error, refresh],
+    [products, categories, loading, error, refresh],
   );
 
   return <CatalogContext.Provider value={value}>{children}</CatalogContext.Provider>;
+}
+
+function deriveCategories(products: Product[]): BookCategory[] {
+  const defaults = new Map(DEFAULT_CATEGORIES.map((category) => [category.slug, category]));
+  const slugs = [...new Set(products.map((product) => product.category).filter(Boolean))];
+  if (!slugs.length) return DEFAULT_CATEGORIES;
+  return slugs.map((slug, index) => {
+    const known = defaults.get(slug);
+    return known ?? {
+      id: slug,
+      slug,
+      name: slug
+        .split("-")
+        .filter(Boolean)
+        .map((part) => part[0]?.toUpperCase() + part.slice(1))
+        .join(" "),
+      description: "",
+      active: true,
+      sort_order: index + 1,
+    };
+  });
 }
 
 export function useCatalog() {

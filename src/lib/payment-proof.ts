@@ -1,4 +1,4 @@
-const USED_UTR_KEY = "snacelace-used-utrs";
+const USED_UTR_KEY = "satwika-book-store-used-utrs";
 
 export type UtrCheck = { ok: true; utr: string } | { ok: false; reason: string };
 

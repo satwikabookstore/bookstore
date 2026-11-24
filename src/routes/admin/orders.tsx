@@ -9,7 +9,6 @@ import {
   fetchAdminOrders,
   refundCodAdvance,
   remitCodOrder,
-  shipAdminOrder,
   updateAdminOrder,
 } from "@/lib/admin-api";
 
@@ -91,7 +90,6 @@ function statusBadgeClass(status: string) {
 function AdminOrders() {
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
-  const [shippingId, setShippingId] = useState<string | null>(null);
   const [selected, setSelected] = useState<OrderRow | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
@@ -135,20 +133,6 @@ function AdminOrders() {
       toast.success("Order updated");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Update failed");
-    }
-  };
-
-  const createShipment = async (id: string) => {
-    setShippingId(id);
-    try {
-      const data = await shipAdminOrder(id);
-      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...data.order } : o)));
-      setSelected((s) => (s?.id === id ? { ...s, ...data.order } : s));
-      toast.success("Shipment created");
-    } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Ship failed");
-    } finally {
-      setShippingId(null);
     }
   };
 
@@ -224,7 +208,7 @@ function AdminOrders() {
               <th className="p-3">Total</th>
               <th className="p-3">Payment</th>
               <th className="p-3">Status</th>
-              <th className="p-3">AWB</th>
+              <th className="p-3">Tracking</th>
             </tr>
           </thead>
           <tbody>
@@ -272,7 +256,7 @@ function AdminOrders() {
                     {o.order_status.replace(/_/g, " ")}
                   </span>
                 </td>
-                <td className="p-3 font-mono text-xs">{o.awb || "—"}</td>
+                <td className="p-3 font-mono text-xs">{o.tracking_number || o.awb || "—"}</td>
               </tr>
             ))}
           </tbody>
@@ -349,20 +333,46 @@ function AdminOrders() {
                   )}
                 </div>
 
-                <div className="border bg-secondary/40 p-3 space-y-2">
-                  <p className="text-xs tracking-wider uppercase">Shipment</p>
+                <div className="space-y-3 border bg-secondary/40 p-3">
+                  <p className="text-xs tracking-wider uppercase">Manual fulfilment</p>
                   <span
                     className={`inline-block px-2 py-0.5 text-[0.65rem] uppercase tracking-wider ${statusBadgeClass(selected.order_status)}`}
                   >
                     {selected.order_status.replace(/_/g, " ")}
                   </span>
-                  {selected.courier && <p className="text-xs">Courier: {selected.courier}</p>}
+                  <label className="block text-xs tracking-wider uppercase">
+                    Courier name
+                    <input
+                      value={selected.courier || ""}
+                      onChange={(event) => setSelected({ ...selected, courier: event.target.value })}
+                      placeholder="Example: India Post"
+                      className="mt-1 h-10 w-full border bg-white px-3 text-sm normal-case tracking-normal"
+                    />
+                  </label>
+                  <label className="block text-xs tracking-wider uppercase">
+                    Tracking number
+                    <input
+                      value={selected.tracking_number || selected.awb || ""}
+                      onChange={(event) => setSelected({ ...selected, tracking_number: event.target.value })}
+                      placeholder="Enter tracking number"
+                      className="mt-1 h-10 w-full border bg-white px-3 font-mono text-sm normal-case tracking-normal"
+                    />
+                  </label>
+                  <label className="block text-xs tracking-wider uppercase">
+                    Tracking URL
+                    <input
+                      type="url"
+                      value={selected.tracking_url || ""}
+                      onChange={(event) => setSelected({ ...selected, tracking_url: event.target.value })}
+                      placeholder="https://courier.example/track/..."
+                      className="mt-1 h-10 w-full border bg-white px-3 text-sm normal-case tracking-normal"
+                    />
+                  </label>
                   {selected.payment_mode === "cod_advance" && (
                     <p className="text-xs">
                       Label collectible ₹{((selected.cod_amount_paise || selected.balance_due_paise || 0) / 100).toFixed(2)}
                     </p>
                   )}
-                  {selected.awb && <p className="font-mono text-xs">AWB: {selected.awb}</p>}
                   {selected.tracking_url && (
                     <a
                       href={selected.tracking_url}
@@ -374,19 +384,18 @@ function AdminOrders() {
                     </a>
                   )}
                   <div className="flex flex-wrap gap-2 pt-2">
-                    {(selected.payment_status === "paid" ||
-                      (selected.payment_mode === "cod_advance" && selected.payment_status === "advance_paid")) &&
-                      !selected.awb && (
-                      <Button
-                        type="button"
-                        variant="ink"
-                        size="sm"
-                        disabled={shippingId === selected.id}
-                        onClick={() => void createShipment(selected.id)}
-                      >
-                        {shippingId === selected.id ? "Creating…" : "Create shipment"}
-                      </Button>
-                    )}
+                    <Button
+                      type="button"
+                      variant="ink"
+                      size="sm"
+                      onClick={() => void saveStatus(selected.id, {
+                        courier: selected.courier || null,
+                        tracking_number: selected.tracking_number || selected.awb || null,
+                        tracking_url: selected.tracking_url || null,
+                      })}
+                    >
+                      Save tracking details
+                    </Button>
                     {selected.payment_status === "cod_collected_pending_remittance" && (
                       <Button
                         type="button"
@@ -477,12 +486,12 @@ function AdminOrders() {
                     onClick={() => {
                       const phone = String(selected.phone).replace(/\D/g, "");
                       const msg = encodeURIComponent(
-                        `Hi ${selected.customer_name}! Hope you're loving your Snacelace. Would you share a photo of you wearing it and a short review? Reply here or send a selfie — with your permission we may feature it on our site. Thank you!`,
+                        `Hi ${selected.customer_name}! Hope you're enjoying your book from Satwika Book Store. Would you share a short review? Reply here — with your permission we may feature it on our site. Thank you!`,
                       );
                       window.open(`https://wa.me/${phone}?text=${msg}`, "_blank", "noreferrer");
                     }}
                   >
-                    Request review (WhatsApp)
+                    Request book review (WhatsApp)
                   </Button>
                 )}
               </div>

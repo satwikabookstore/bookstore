@@ -26,8 +26,8 @@ export function getSupabaseBrowser() {
   return client;
 }
 
-const DEV_TOKEN_KEY = "snacelace-admin-dev-token";
-const SESSION_KEY = "snacelace-admin-session";
+const DEV_TOKEN_KEY = "satwika-book-store-admin-dev-token";
+const SESSION_KEY = "satwika-book-store-admin-session";
 
 export function getDevAdminToken() {
   if (!isBrowser()) return null;
@@ -95,4 +95,66 @@ export async function adminSignOut() {
   if (sb) await sb.auth.signOut();
   setDevAdminToken(null);
   localStorage.removeItem(SESSION_KEY);
+}
+
+export async function getCustomerSession(): Promise<Session | null> {
+  if (!isBrowser()) return null;
+  const sb = getSupabaseBrowser();
+  if (!sb) return null;
+  const { data } = await sb.auth.getSession();
+  return data.session;
+}
+
+export async function customerSignIn(email: string, password: string) {
+  const sb = getSupabaseBrowser();
+  if (!sb) throw new Error("Customer login is unavailable until Supabase is configured.");
+  const { data, error } = await sb.auth.signInWithPassword({ email, password });
+  if (error) throw error;
+  return data.session;
+}
+
+export async function customerSignUp(email: string, password: string, name: string) {
+  const sb = getSupabaseBrowser();
+  if (!sb) throw new Error("Customer registration is unavailable until Supabase is configured.");
+  const { data, error } = await sb.auth.signUp({
+    email,
+    password,
+    options: { data: { name: name.trim() } },
+  });
+  if (error) throw error;
+  return data;
+}
+
+export async function customerSignOut() {
+  const sb = getSupabaseBrowser();
+  if (sb) await sb.auth.signOut();
+}
+
+/** Normalise an Indian mobile number to E.164 (+91XXXXXXXXXX). Returns null if invalid. */
+export function toIndianE164(input: string): string | null {
+  const digits = input.replace(/\D/g, "");
+  const national = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+  return /^[6-9]\d{9}$/.test(national) ? `+91${national}` : null;
+}
+
+export async function sendPhoneOtp(phoneE164: string) {
+  const sb = getSupabaseBrowser();
+  if (!sb) throw new Error("Login is unavailable until Supabase is configured.");
+  const { error } = await sb.auth.signInWithOtp({ phone: phoneE164, options: { channel: "sms" } });
+  if (error) throw error;
+}
+
+export async function verifyPhoneOtp(phoneE164: string, token: string) {
+  const sb = getSupabaseBrowser();
+  if (!sb) throw new Error("Login is unavailable until Supabase is configured.");
+  const { data, error } = await sb.auth.verifyOtp({ phone: phoneE164, token, type: "sms" });
+  if (error) throw error;
+  return data.session;
+}
+
+export function onCustomerAuthChange(cb: (session: Session | null) => void) {
+  const sb = getSupabaseBrowser();
+  if (!sb) return () => {};
+  const { data } = sb.auth.onAuthStateChange((_event, session) => cb(session));
+  return () => data.subscription.unsubscribe();
 }

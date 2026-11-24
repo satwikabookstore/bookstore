@@ -20,6 +20,8 @@ import { Footer } from "@/components/site/Footer";
 import { CartDrawer } from "@/components/site/CartDrawer";
 import { CookieBanner } from "@/components/site/bits";
 import { Toaster } from "@/components/ui/sonner";
+import { WishlistProvider } from "@/lib/wishlist";
+import { CustomerAuthProvider } from "@/lib/customer-auth";
 
 function NotFoundComponent() {
   return (
@@ -55,17 +57,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Snacelace — Jewelry for a higher you" },
-      { name: "description", content: "Waterproof, hypoallergenic serpent necklaces in 18k gold and silver." },
+      { title: "Satwika Book Store — Books for every reader" },
+      { name: "description", content: "Shop current affairs, reference and competitive-exam books with delivery across India." },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", type: "image/png", href: "/favicon.png" },
+      { rel: "icon", type: "image/svg+xml", href: "/satwika-mark.svg" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
-      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Karla:wght@300;400;500;600&display=swap" },
+      { rel: "stylesheet", href: "https://fonts.googleapis.com/css2?family=Libre+Baskerville:wght@400;700&family=Manrope:wght@400;500;600;700;800&display=swap" },
     ],
   }),
   shellComponent: RootShell,
@@ -95,7 +97,9 @@ function RootComponent() {
     <QueryClientProvider client={queryClient}>
       <CurrencyProvider>
         <CatalogProvider>
-          <CartProvider>
+          <WishlistProvider>
+            <CustomerAuthProvider>
+            <CartProvider>
             {!isAdmin && <Header />}
             <main className={isAdmin ? "min-h-screen" : undefined}>
               <Outlet />
@@ -108,7 +112,9 @@ function RootComponent() {
               </>
             )}
             <Toaster />
-          </CartProvider>
+            </CartProvider>
+            </CustomerAuthProvider>
+          </WishlistProvider>
         </CatalogProvider>
       </CurrencyProvider>
     </QueryClientProvider>

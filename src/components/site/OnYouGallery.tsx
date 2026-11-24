@@ -73,7 +73,7 @@ export function OnYouGallery() {
   return (
     <section className="mx-auto max-w-7xl px-4 py-20 md:px-8">
       <div className="mb-8 text-center">
-        <p className="eyebrow">#WornWithSnacelace</p>
+        <p className="eyebrow">#ReadersOfSatwika</p>
         <h2 className="mt-3 text-4xl md:text-5xl">On you</h2>
         <p className="mt-3 text-sm text-muted-foreground">Worn and loved by our customers</p>
         <div className="mt-5 flex items-center justify-center gap-2 text-sm">
@@ -93,7 +93,7 @@ export function OnYouGallery() {
           >
             <img
               src={r.image_url}
-              alt={`${r.customer_name} wearing Snacelace${r.city ? ` in ${r.city}` : ""}`}
+              alt={`${r.customer_name} reading a Satwika Book Store title${r.city ? ` in ${r.city}` : ""}`}
               loading="lazy"
               width={600}
               height={800}
@@ -139,7 +139,7 @@ export function OnYouGallery() {
             </button>
             <img
               src={active.image_url}
-              alt={`${active.customer_name} wearing Snacelace`}
+              alt={`${active.customer_name} reading a Satwika Book Store title`}
               className="max-h-[55vh] w-full object-contain bg-secondary"
             />
             <div className="space-y-3 p-5 md:p-6">

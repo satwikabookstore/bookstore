@@ -1,4 +1,4 @@
-const USED_UTR_KEY = "snacelace-used-utrs";
+const USED_UTR_KEY = "satwika-book-store-used-utrs";
 
 /** Common UPI / GPay UTR patterns (12-digit, bank refs, etc.). */
 const UTR_PATTERNS = [

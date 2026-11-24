@@ -1,13 +1,11 @@
 export const business = {
-  legalName: "Snacelace Jewelry Ltd.",
-  email: "support@snacelace.com",
+  legalName: "Satwika Book Store",
+  email: "support@satwikabookstore.com",
+  phone: "+91 98765 43210",
   addressLines: [
-    "No. 814, 16th Main Rd",
-    "Near MICO Layout",
-    "Lakshmi Layout, 2nd Stage",
-    "BTM Layout",
-    "Near police station",
-    "Bengaluru, Karnataka 560076",
+    "Book Market Road",
+    "Pune, Maharashtra 411001",
+    "India",
   ],
 };
 

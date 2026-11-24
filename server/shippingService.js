@@ -225,7 +225,7 @@ export async function shipPaidOrder(orderId) {
         phone,
         order: String(order.id).replace(/-/g, "").slice(0, 20),
         payment_mode: pay.payment_mode,
-        products_desc: description || "Jewelry",
+        products_desc: description || "Books",
         hsn_code: String(process.env.DELHIVERY_HSN_CODE || ""),
         cod_amount: pay.cod_amount,
         total_amount: pay.total_amount,

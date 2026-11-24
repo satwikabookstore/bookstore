@@ -1,6 +1,7 @@
 import { createClient } from "@supabase/supabase-js";
 
 export function hasSupabase() {
+  if (String(process.env.DISABLE_SUPABASE || "").toLowerCase() === "true") return false;
   return Boolean(process.env.SUPABASE_URL && process.env.SUPABASE_SERVICE_ROLE_KEY);
 }
 

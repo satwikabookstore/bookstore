@@ -1,12 +1,13 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LayoutDashboard, LogOut, MessageSquareHeart, Package, Settings, ShoppingBag, Ticket } from "lucide-react";
+import { Eye, LayoutDashboard, LibraryBig, LogOut, Menu, MessageSquareHeart, Settings, ShoppingBag, Tags, Ticket, X } from "lucide-react";
+import { useState } from "react";
 import { adminSignOut } from "@/lib/supabase-client";
 import { cn } from "@/lib/utils";
-import { Button } from "@/components/ui/button";
 
 const nav = [
   { to: "/admin", label: "Dashboard", icon: LayoutDashboard, exact: true },
-  { to: "/admin/products", label: "Products", icon: Package },
+  { to: "/admin/categories", label: "Categories", icon: Tags },
+  { to: "/admin/products", label: "Books", icon: LibraryBig },
   { to: "/admin/orders", label: "Orders", icon: ShoppingBag },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquareHeart },
   { to: "/admin/coupons", label: "Coupons", icon: Ticket },
@@ -14,59 +15,61 @@ const nav = [
 ] as const;
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
-  const pathname = useRouterState({ select: (s) => s.location.pathname });
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [mobileOpen, setMobileOpen] = useState(false);
+
+  const navigation = (mobile = false) => (
+    <nav className={cn("flex flex-col gap-1", mobile ? "p-3" : "flex-1 px-3 py-5")} aria-label="Admin navigation">
+      {nav.map((item) => {
+        const active = "exact" in item && item.exact ? pathname === item.to : pathname.startsWith(item.to);
+        return (
+          <Link
+            key={item.to}
+            to={item.to}
+            onClick={() => setMobileOpen(false)}
+            className={cn(
+              "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition",
+              active
+                ? mobile ? "bg-primary text-white" : "bg-white text-[#2b1207] shadow-md"
+                : mobile ? "text-slate-700 hover:bg-secondary" : "text-white/65 hover:bg-white/10 hover:text-white",
+            )}
+          >
+            <item.icon className="size-[1.1rem]" />
+            {item.label}
+          </Link>
+        );
+      })}
+    </nav>
+  );
 
   return (
-    <div className="flex min-h-screen bg-secondary/40">
-      <aside className="hidden w-56 shrink-0 border-r bg-card md:flex md:flex-col">
-        <div className="border-b px-4 py-5">
-          <p className="font-serif text-xl">Snacelace</p>
-          <p className="text-xs text-muted-foreground">Admin</p>
+    <div className="min-h-screen bg-[#f6f7fb] md:flex">
+      <aside className="sticky top-0 hidden h-screen w-64 shrink-0 flex-col bg-[#2b1207] md:flex">
+        <div className="border-b border-white/10 px-4 py-4">
+          <div className="rounded-xl bg-white px-3 py-2"><img src="/satwika-wordmark.svg" alt="Satwika Book Store" className="h-12 w-full object-contain" /></div>
+          <p className="mt-2 text-center text-xs text-white/50">Store administration</p>
         </div>
-        <nav className="flex flex-1 flex-col gap-1 p-3">
-          {nav.map((item) => {
-            const active = item.exact ? pathname === item.to : pathname.startsWith(item.to);
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "flex items-center gap-2 rounded-sm px-3 py-2 text-sm transition-colors",
-                  active ? "bg-foreground text-background" : "hover:bg-accent",
-                )}
-              >
-                <item.icon className="size-4" />
-                {item.label}
-              </Link>
-            );
-          })}
-        </nav>
-        <div className="border-t p-3">
-          <Button
-            variant="outline"
-            className="w-full justify-start gap-2"
-            onClick={async () => {
-              await adminSignOut();
-              window.location.href = "/admin/login";
-            }}
+        {navigation()}
+        <div className="space-y-2 border-t border-white/10 p-3">
+          <Link to="/" className="flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold text-white/65 hover:bg-white/10 hover:text-white"><Eye className="size-4" />View storefront</Link>
+          <button
+            type="button"
+            className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold text-white/65 hover:bg-white/10 hover:text-white"
+            onClick={async () => { await adminSignOut(); window.location.href = "/admin/login"; }}
           >
             <LogOut className="size-4" /> Sign out
-          </Button>
+          </button>
         </div>
       </aside>
 
-      <div className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between border-b bg-card px-4 py-3 md:hidden">
-          <p className="font-serif text-lg">Admin</p>
-          <div className="flex gap-2 text-xs">
-            {nav.map((item) => (
-              <Link key={item.to} to={item.to} className="underline">
-                {item.label}
-              </Link>
-            ))}
-          </div>
+      <div className="min-w-0 flex-1">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b bg-white/95 px-4 backdrop-blur md:hidden">
+          <div className="flex items-center gap-2.5"><img src="/satwika-mark.svg" alt="" className="size-10 rounded-lg" /><span><strong className="block text-sm">Satwika Book Store</strong><span className="block text-[0.65rem] text-muted-foreground">Admin</span></span></div>
+          <button type="button" onClick={() => setMobileOpen((open) => !open)} className="rounded-lg border p-2" aria-label={mobileOpen ? "Close admin menu" : "Open admin menu"}>{mobileOpen ? <X className="size-5" /> : <Menu className="size-5" />}</button>
         </header>
-        <div className="flex-1 p-4 md:p-8">{children}</div>
+        {mobileOpen && <div className="fixed inset-x-0 top-16 z-30 max-h-[calc(100vh-4rem)] overflow-y-auto border-b bg-white shadow-xl md:hidden">{navigation(true)}<div className="border-t p-3"><Link to="/" className="flex items-center gap-2 rounded-xl px-3 py-2 text-sm font-bold"><Eye className="size-4" />View storefront</Link></div></div>}
+
+        <main className="mx-auto max-w-[1500px] p-4 md:p-7 lg:p-10">{children}</main>
       </div>
     </div>
   );

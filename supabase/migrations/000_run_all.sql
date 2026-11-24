@@ -1,4 +1,4 @@
--- Snacelace admin store schema
+-- Satwika Book Store admin schema
 -- Run in Supabase SQL Editor (or via CLI): supabase db push
 
 -- Extensions
@@ -208,7 +208,7 @@ insert into public.products (slug, name, description, tagline, price_paise, stoc
 values
   (
     'snakelace',
-    'Snakelace',
+    'Legacy necklace',
     'A sculptural omega snake necklace with a bronze-and-cream scale pattern and polished gold ends.',
     'Scale by scale, made to move with you',
     12900, 12, 'chokers',

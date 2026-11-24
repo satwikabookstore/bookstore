@@ -1,22 +1,30 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { BookHeart, BookOpenCheck, Truck } from "lucide-react";
 import { PageHeader, Prose } from "@/components/site/bits";
-import { heroImage } from "@/lib/products";
 import { staticHead } from "@/lib/static-head";
 
 export const Route = createFileRoute("/about")({
-  head: staticHead("About us", "The story behind Snacelace and our serpent jewelry."),
+  head: staticHead("About us", "The story behind Satwika Book Store and our reader-first bookstore."),
   component: () => (
     <>
-      <PageHeader eyebrow="Our story" title="Jewelry for a higher you" />
-      <img src={heroImage} alt="" loading="lazy" width={1600} height={1008} className="mx-auto mb-12 aspect-[16/7] w-full max-w-6xl object-cover px-4" />
+      <PageHeader eyebrow="Our story" title="Books that shape your future" />
+      <div className="mx-auto mb-12 grid max-w-5xl gap-4 px-4 sm:grid-cols-3">
+        <AboutCard icon={BookOpenCheck} title="Curated catalog" text="Useful editions selected for students, aspirants and lifelong readers." />
+        <AboutCard icon={BookHeart} title="Honest value" text="Clear MRP, sale price and stock information on every book." />
+        <AboutCard icon={Truck} title="Delivered with care" text="Secure packing, reliable shipping and order tracking across India." />
+      </div>
       <Prose>
-        <p>Snacelace is a jewelry business. We sell serpent necklaces in waterproof 18k gold and sterling-tone silver, made to be worn every day. Orders are packed and shipped from our studio in Bengaluru, India.</p>
-        <p>The serpent is one of humanity's oldest symbols. It stands for renewal, protection, and transformation. Each piece is designed to carry that meaning without asking you to take it off for the shower, the gym, or sleep.</p>
-        <h2>How we make it</h2>
-        <p>Every necklace is crafted from 316L surgical stainless steel and finished with thick 18k gold PVD plating. The result is waterproof, tarnish-resistant, and hypoallergenic jewelry that holds up to real life.</p>
+        <p>Satwika Book Store is an independent online bookstore built to make serious reading easier to discover and more affordable. We focus on current affairs, history, polity, economics, geography and competitive-exam books.</p>
+        <p>Every title is presented with the practical details a reader needs: author, publisher, edition, language, pages, ISBN, availability and a transparent discount.</p>
+        <h2>How we choose books</h2>
+        <p>We look for clear writing, reliable publishers and editions that match the current syllabus or subject. Our catalog is organized by categories so customers can browse a specific shelf or select All to see the complete collection.</p>
         <h2>Our promise</h2>
-        <ul><li>Honest pricing — no inflated "was" prices.</li><li>Real reviews from real customers.</li><li>30-day returns on unworn jewelry.</li></ul>
+        <ul><li>Honest pricing and visible stock.</li><li>Secure checkout and trackable orders.</li><li>Responsive help before and after your purchase.</li></ul>
       </Prose>
     </>
   ),
 });
+
+function AboutCard({ icon: Icon, title, text }: { icon: typeof BookOpenCheck; title: string; text: string }) {
+  return <div className="rounded-2xl border bg-white p-5 shadow-sm"><span className="flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><Icon className="size-5" /></span><h2 className="mt-4 text-lg font-extrabold">{title}</h2><p className="mt-2 text-sm leading-6 text-muted-foreground">{text}</p></div>;
+}

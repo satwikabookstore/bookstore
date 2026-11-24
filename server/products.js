@@ -6,7 +6,7 @@
 export const products = {
   snakelace: {
     id: "snakelace",
-    name: "Snakelace",
+    name: "Legacy necklace",
     amountInrPaise: 12900,
     amountUsd: "129.00",
   },
