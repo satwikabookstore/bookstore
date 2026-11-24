@@ -5,7 +5,7 @@ import { Button } from "@/components/ui/button";
 import { useCart, type CartLine } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
 import { useCatalog } from "@/lib/catalog";
-import { useCustomerAuth } from "@/lib/customer-auth";
+import { CUSTOMER_LOGIN_REQUIRED, useCustomerAuth } from "@/lib/customer-auth";
 import { FreeShippingBar } from "./bits";
 
 export function CartLineRow({ line }: { line: CartLine }) {
@@ -56,7 +56,7 @@ export function CartDrawer() {
         {lines.length > 0 && (
           <div className="space-y-3 border-t p-4">
             <div className="flex justify-between"><span>Subtotal</span><span>{format(subtotalUsd)}</span></div>
-            <Button variant="gold" size="lg" className="w-full" onClick={goCheckout}>{session ? "Add address" : "Login to continue"}</Button>
+            <Button variant="gold" size="lg" className="w-full" onClick={goCheckout}>{session || !CUSTOMER_LOGIN_REQUIRED ? "Proceed to checkout" : "Login to continue"}</Button>
             <Button asChild variant="outline" size="lg" className="w-full" onClick={() => setOpen(false)}><Link to="/cart">View cart</Link></Button>
           </div>
         )}

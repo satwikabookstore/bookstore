@@ -6,7 +6,7 @@ import { z } from "zod";
 import { Button } from "@/components/ui/button";
 import { PaymentIcons } from "@/components/site/PaymentIcons";
 import { useCart } from "@/lib/cart";
-import { useCustomerAuth } from "@/lib/customer-auth";
+import { CUSTOMER_LOGIN_REQUIRED, useCustomerAuth } from "@/lib/customer-auth";
 import { FALLBACK_RATES, formatInrPaise, useCurrency } from "@/lib/currency";
 import { detectIsIndia, isIndiaCountryName } from "@/lib/india";
 import { apiUrl } from "@/lib/api";
@@ -112,7 +112,7 @@ function Checkout() {
   }, []);
 
   useEffect(() => {
-    if (authReady && !session) requireLogin();
+    if (CUSTOMER_LOGIN_REQUIRED && authReady && !session) requireLogin();
   }, [authReady, session, requireLogin]);
 
   useEffect(() => {
@@ -166,7 +166,7 @@ function Checkout() {
     return <div className="py-32 text-center text-muted-foreground">Loading checkout…</div>;
   }
 
-  if (!authReady || !session) {
+  if (CUSTOMER_LOGIN_REQUIRED && (!authReady || !session)) {
     return (
       <div className="py-32 text-center text-muted-foreground">
         <p>Please log in with your mobile number to continue.</p>

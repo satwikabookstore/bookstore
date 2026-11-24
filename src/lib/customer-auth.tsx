@@ -3,6 +3,12 @@ import type { Session } from "@supabase/supabase-js";
 import { getCustomerSession, onCustomerAuthChange } from "./supabase-client";
 import { LoginSheet } from "@/components/site/LoginSheet";
 
+/**
+ * Mobile-OTP login before checkout. Switched OFF until an SMS provider is connected in Supabase
+ * (Authentication -> Providers -> Phone). Set to true to bring the login step back.
+ */
+export const CUSTOMER_LOGIN_REQUIRED = false;
+
 interface Ctx {
   session: Session | null;
   ready: boolean;
@@ -46,7 +52,7 @@ export function CustomerAuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const requireLogin = useCallback((after?: () => void) => {
-    if (sessionRef.current) {
+    if (!CUSTOMER_LOGIN_REQUIRED || sessionRef.current) {
       after?.();
       return;
     }

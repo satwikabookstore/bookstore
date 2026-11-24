@@ -4,7 +4,7 @@ import { FreeShippingBar, PageHeader } from "@/components/site/bits";
 import { CartLineRow } from "@/components/site/CartDrawer";
 import { useCart } from "@/lib/cart";
 import { useCurrency } from "@/lib/currency";
-import { useCustomerAuth } from "@/lib/customer-auth";
+import { CUSTOMER_LOGIN_REQUIRED, useCustomerAuth } from "@/lib/customer-auth";
 
 export const Route = createFileRoute("/cart")({
   head: () => ({
@@ -36,7 +36,7 @@ function CartPage() {
             <FreeShippingBar subtotalUsd={subtotalUsd} />
             <div className="flex justify-between border-t pt-4"><span>Subtotal</span><span>{format(subtotalUsd)}</span></div>
             <p className="text-xs text-muted-foreground">Shipping and taxes calculated at checkout.</p>
-            <Button variant="gold" size="lg" className="w-full" onClick={goCheckout}>{session ? "Add address" : "Login to continue"}</Button>
+            <Button variant="gold" size="lg" className="w-full" onClick={goCheckout}>{session || !CUSTOMER_LOGIN_REQUIRED ? "Proceed to checkout" : "Login to continue"}</Button>
           </aside>
         </div>
       )}
