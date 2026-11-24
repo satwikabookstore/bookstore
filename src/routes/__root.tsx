@@ -19,6 +19,7 @@ import { Header } from "@/components/site/Header";
 import { Footer } from "@/components/site/Footer";
 import { CartDrawer } from "@/components/site/CartDrawer";
 import { CookieBanner } from "@/components/site/bits";
+import { WhatsAppButton } from "@/components/site/WhatsAppButton";
 import { Toaster } from "@/components/ui/sonner";
 import { WishlistProvider } from "@/lib/wishlist";
 import { CustomerAuthProvider } from "@/lib/customer-auth";
@@ -108,6 +109,7 @@ function RootComponent() {
               <>
                 <Footer />
                 <CartDrawer />
+                <WhatsAppButton />
                 <CookieBanner />
               </>
             )}
