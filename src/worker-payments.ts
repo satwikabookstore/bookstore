@@ -1,3 +1,4 @@
+import { sendOrderConfirmation, type OrderEmailItem } from "../server/orderEmail.js";
 import { evaluateCoupon } from "./lib/coupons";
 import { publicSupabaseFromEnv, quoteShippingRates } from "./worker-catalog";
 import { readBinding, runtimeEnv } from "./worker-env";
@@ -159,6 +160,7 @@ async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
     currency?: string;
     status?: string;
     order_id?: string;
+    email?: string;
     notes?: Record<string, string>;
   };
   if (!response.ok) {
@@ -339,6 +341,14 @@ function safeEqual(a: string, b: string) {
   return diff === 0;
 }
 
+type PaidOrderRow = {
+  email?: string;
+  customer_name?: string;
+  total_paise?: number;
+  address?: Record<string, unknown> | null;
+  order_items?: OrderEmailItem[];
+};
+
 async function verifyOrder(request: Request, env: unknown) {
   const body = (await request.json().catch(() => ({}))) as Record<string, unknown>;
   const orderId = String(body["razorpay_order_id"] || "");
@@ -362,21 +372,45 @@ async function verifyOrder(request: Request, env: unknown) {
   const notes = rzOrder.notes || {};
   const service = serviceCredentials(env);
   const storeOrderId = notes["store_order_id"] || "";
+  let paidOrder: PaidOrderRow | null = null;
+  let alreadyPaid = false;
   if (service && storeOrderId) {
-    await fetch(`${service.url}/rest/v1/orders?id=eq.${encodeURIComponent(storeOrderId)}`, {
-      method: "PATCH",
-      headers: {
-        apikey: service.key,
-        Authorization: `Bearer ${service.key}`,
-        "Content-Type": "application/json",
-        Prefer: "return=minimal",
+    // Only the request that moves the order to "paid" gets the row back, so a repeated
+    // verify call does not email the customer twice.
+    const response = await fetch(
+      `${service.url}/rest/v1/orders?id=eq.${encodeURIComponent(storeOrderId)}&payment_status=neq.paid&select=*,order_items(*)`,
+      {
+        method: "PATCH",
+        headers: {
+          apikey: service.key,
+          Authorization: `Bearer ${service.key}`,
+          "Content-Type": "application/json",
+          Prefer: "return=representation",
+        },
+        body: JSON.stringify({
+          payment_status: "paid",
+          razorpay_order_id: orderId,
+          razorpay_payment_id: paymentId,
+        }),
       },
-      body: JSON.stringify({
-        payment_status: "paid",
-        razorpay_order_id: orderId,
-        razorpay_payment_id: paymentId,
-      }),
-    }).catch(() => undefined);
+    ).catch(() => undefined);
+    if (response?.ok) {
+      const rows = (await response.json().catch(() => [])) as PaidOrderRow[];
+      paidOrder = rows[0] || null;
+      alreadyPaid = !paidOrder;
+    }
+  }
+  if (!alreadyPaid) {
+    // Awaited because a serverless function may be frozen once it has responded.
+    // If the database row is unavailable, fall back to the email Razorpay holds.
+    await sendOrderConfirmation({
+      email: paidOrder?.["email"] || payment.email || "",
+      name: paidOrder?.["customer_name"] || "",
+      orderNumber: notes["order_number"] || null,
+      totalPaise: Number(paidOrder?.["total_paise"] ?? notes["total_paise"] ?? payment.amount ?? 0),
+      items: paidOrder?.["order_items"] || [],
+      address: paidOrder?.["address"] || null,
+    });
   }
   const number = notes["order_number"] || null;
   const paymentMode = notes["payment_mode"] === "cod_advance" ? "cod_advance" : "prepaid";

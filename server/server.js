@@ -14,11 +14,13 @@ import {
   createCheckoutOrder,
   expireAdvanceOrders,
   findByIdempotencyKey,
+  getOrder,
   markOrderPaidIdempotent,
   publicOrderNumber,
   trackOrder,
   listOrdersByPhone,
 } from "./orderStore.js";
+import { sendOrderConfirmation } from "./orderEmail.js";
 import { adminRouter } from "./adminRoutes.js";
 import { hasSupabase } from "./supabase.js";
 import { listPublishedReviews, reviewStats } from "./reviewStore.js";
@@ -68,6 +70,24 @@ function logSafe(scope, err) {
     status: err?.status || err?.statusCode || err?.response?.status || null,
     message: String(message).replace(/Token\s+\S+/gi, "Token [redacted]").slice(0, 300),
   });
+}
+
+/** Email the customer once, when the order first becomes paid. Does not delay the response. */
+async function emailPaidOrder({ order, alreadyPaid }) {
+  if (!order || alreadyPaid) return;
+  try {
+    const full = (await getOrder(order.id)) || order;
+    await sendOrderConfirmation({
+      email: full.email,
+      name: full.customer_name,
+      orderNumber: publicOrderNumber(full),
+      totalPaise: full.total_paise,
+      items: full.order_items || full.items || [],
+      address: full.address,
+    });
+  } catch (err) {
+    logSafe("order-email", err);
+  }
 }
 
 const app = express();
@@ -137,6 +157,7 @@ app.post(
           razorpayPaymentId: payment.id,
           amountPaise: Number(payment.amount),
         });
+        void emailPaidOrder(result);
 
         // Keep legacy JSON ledger in sync
         markPaidIdempotent({
@@ -565,6 +586,7 @@ app.post("/api/razorpay/verify", async (req, res) => {
       razorpayPaymentId: razorpay_payment_id,
       amountPaise: Number(payment.amount),
     });
+    void emailPaidOrder(result);
 
     markPaidIdempotent({
       gateway: "razorpay",
