@@ -77,6 +77,20 @@ function orderNumberOf(o: { id: string; order_number?: string | null; address?: 
   return String(n || `SN-${o.id.replace(/-/g, "").slice(0, 6)}`).toUpperCase();
 }
 
+/** Statuses where no money has been confirmed. Everything else counts as paid. */
+const UNPAID_STATUSES = ["pending", "advance_pending", "failed", "expired"];
+
+const PAYMENT_TABS = [
+  { id: "paid", label: "Paid" },
+  { id: "pending", label: "Pending" },
+] as const;
+
+type PaymentTab = (typeof PAYMENT_TABS)[number]["id"];
+
+function paymentTabOf(o: { payment_status: string }): PaymentTab {
+  return UNPAID_STATUSES.includes(o.payment_status) ? "pending" : "paid";
+}
+
 function statusBadgeClass(status: string) {
   switch (status) {
     case "delivered":
@@ -99,7 +113,7 @@ function AdminOrders() {
   const [selected, setSelected] = useState<OrderRow | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [paymentStatus, setPaymentStatus] = useState("");
+  const [tab, setTab] = useState<PaymentTab>("paid");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
@@ -107,12 +121,13 @@ function AdminOrders() {
     () => ({
       q: q || undefined,
       status: status || undefined,
-      payment_status: paymentStatus || undefined,
       from: from ? new Date(from).toISOString() : undefined,
       to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
     }),
-    [q, status, paymentStatus, from, to],
+    [q, status, from, to],
   );
+
+  const visibleOrders = orders.filter((o) => paymentTabOf(o) === tab);
 
   const load = async () => {
     setLoading(true);
@@ -155,7 +170,7 @@ function AdminOrders() {
           type="button"
           variant="outline"
           onClick={() =>
-            downloadOrdersCsv(filters)
+            downloadOrdersCsv({ ...filters, payment_status: tab })
               .then(() => toast.success("CSV downloaded"))
               .catch((e) => toast.error(e.message))
           }
@@ -164,12 +179,12 @@ function AdminOrders() {
         </Button>
       </div>
 
-      <div className="grid gap-3 border bg-card p-4 md:grid-cols-5">
+      <div className="grid gap-3 border bg-card p-4 md:grid-cols-4">
         <input
           placeholder="Search name / phone / id"
           value={q}
           onChange={(e) => setQ(e.target.value)}
-          className="h-10 border px-3 text-sm md:col-span-2"
+          className="h-10 border px-3 text-sm md:col-span-3"
         />
         <select value={status} onChange={(e) => setStatus(e.target.value)} className="h-10 border px-3 text-sm">
           <option value="">All order status</option>
@@ -179,28 +194,34 @@ function AdminOrders() {
             </option>
           ))}
         </select>
-        <select
-          value={paymentStatus}
-          onChange={(e) => setPaymentStatus(e.target.value)}
-          className="h-10 border px-3 text-sm"
-        >
-          <option value="">All payment status</option>
-          <option value="paid">paid</option>
-          <option value="pending">pending</option>
-          <option value="advance_pending">advance pending</option>
-          <option value="advance_paid">advance paid</option>
-          <option value="cod_collected_pending_remittance">COD remittance pending</option>
-          <option value="cod_remitted">COD remitted</option>
-          <option value="expired">expired</option>
-          <option value="failed">failed</option>
-        </select>
-        <div className="flex gap-2 md:col-span-5">
+        <div className="flex gap-2 md:col-span-4">
           <input type="date" value={from} onChange={(e) => setFrom(e.target.value)} className="h-10 border px-3 text-sm" />
           <input type="date" value={to} onChange={(e) => setTo(e.target.value)} className="h-10 border px-3 text-sm" />
           <Button type="button" variant="ink" onClick={() => void load()}>
             Apply filters
           </Button>
         </div>
+      </div>
+
+      <div>
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Payment section">
+          {PAYMENT_TABS.map((t) => (
+            <Button
+              key={t.id}
+              type="button"
+              variant={tab === t.id ? "ink" : "outline"}
+              aria-pressed={tab === t.id}
+              onClick={() => setTab(t.id)}
+            >
+              {t.label} ({orders.filter((o) => paymentTabOf(o) === t.id).length})
+            </Button>
+          ))}
+        </div>
+        {tab === "pending" && (
+          <p className="mt-3 border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+            Payment is not confirmed for these orders. Check Razorpay before packing or shipping any of them.
+          </p>
+        )}
       </div>
 
       <div className="overflow-x-auto border bg-card">
@@ -225,14 +246,14 @@ function AdminOrders() {
                 </td>
               </tr>
             )}
-            {!loading && orders.length === 0 && (
+            {!loading && visibleOrders.length === 0 && (
               <tr>
                 <td colSpan={8} className="p-6 text-muted-foreground">
-                  No orders yet. Complete a test checkout to see one here.
+                  No {tab} orders.
                 </td>
               </tr>
             )}
-            {orders.map((o) => (
+            {visibleOrders.map((o) => (
               <tr
                 key={o.id}
                 className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
