@@ -167,6 +167,9 @@ function AdminOrders() {
   const [tab, setTab] = useState<WorkflowTab>("pending");
   const [pickupDate, setPickupDate] = useState("");
   const [tracking, setTracking] = useState<TrackingSnapshot | null>(null);
+  const [labelPreview, setLabelPreview] = useState("");
+  const [labelLoading, setLabelLoading] = useState(false);
+  const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
@@ -223,18 +226,36 @@ function AdminOrders() {
     }
   };
 
+  const acceptOrder = async (id: string) => {
+    setAcceptingId(id);
+    try {
+      await applyAction(acceptAdminOrder(id), "Order accepted and courier assigned");
+    } finally {
+      setAcceptingId(null);
+    }
+  };
+
   const printLabel = async (id: string) => {
+    setLabelLoading(true);
     try {
       const data = await fetchAdminLabel(id);
-      const label = data.label?.label;
-      if (!label) throw new Error("Label is not available yet");
-      const popup = window.open("", "_blank", "noopener,noreferrer");
-      if (!popup) throw new Error("Allow pop-ups to print the label");
-      popup.document.write(`<title>Shipping label</title><img src="${label}" style="max-width:100%" onload="window.print()" />`);
-      popup.document.close();
+      const rawLabel = String(data.label?.label || "").trim();
+      if (!rawLabel) throw new Error("Label is not available yet");
+      setLabelPreview(/^data:image\//i.test(rawLabel) || /^https?:\/\//i.test(rawLabel)
+        ? rawLabel
+        : `data:image/png;base64,${rawLabel}`);
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Could not print label");
+    } finally {
+      setLabelLoading(false);
     }
+  };
+
+  const printLabelPreview = () => {
+    const cleanup = () => document.body.classList.remove("printing-label");
+    document.body.classList.add("printing-label");
+    window.addEventListener("afterprint", cleanup, { once: true });
+    window.print();
   };
 
   const trackOrder = async (id: string) => {
@@ -408,9 +429,12 @@ function AdminOrders() {
                         type="button"
                         variant="ink"
                         size="sm"
-                        onClick={() => void applyAction(acceptAdminOrder(o.id), "Order accepted and courier assigned")}
+                        disabled={acceptingId !== null}
+                        onClick={() => void acceptOrder(o.id)}
                       >
-                        Accept
+                        {acceptingId === o.id ? (
+                          <><span className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" /> Assigning…</>
+                        ) : "Accept"}
                       </Button>
                     )}
                     <select
@@ -436,7 +460,14 @@ function AdminOrders() {
         </table>
       </div>
 
-      <Dialog open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
+      <style>{`@media print {
+        body.printing-label > * { visibility: hidden !important; }
+        body.printing-label .label-print-area,
+        body.printing-label .label-print-area * { visibility: visible !important; }
+        body.printing-label .label-print-area { position: absolute !important; inset: 0 !important; width: 100% !important; background: white !important; padding: 24px !important; }
+        body.printing-label .label-print-actions { display: none !important; }
+      }`}</style>
+      <Dialog open={Boolean(selected)} onOpenChange={(o) => { if (!o) { setSelected(null); setLabelPreview(""); } }}>
         <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           {selected && (
             <>
@@ -520,22 +551,29 @@ function AdminOrders() {
                     </p>
                   )}
                   {selected.pickup_date && <p className="text-xs text-muted-foreground">Pickup date: {selected.pickup_date}</p>}
+                  {acceptingId === selected.id && (
+                    <p className="flex items-center gap-2 text-xs text-amber-800">
+                      <span className="inline-block size-3 animate-spin rounded-full border-2 border-amber-800 border-t-transparent" />
+                      Assigning the lowest-cost available courier…
+                    </p>
+                  )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {workflowTabOf(selected) === "pending" && !UNPAID_STATUSES.includes(selected.payment_status) && (
                       <Button
                         type="button"
                         variant="ink"
                         size="sm"
-                        onClick={() => void applyAction(acceptAdminOrder(selected.id), "Order accepted and courier assigned")}
+                        disabled={acceptingId !== null}
+                        onClick={() => void acceptOrder(selected.id)}
                       >
-                        Accept order
+                        {acceptingId === selected.id ? "Assigning courier…" : "Accept order"}
                       </Button>
                     )}
                     {workflowTabOf(selected) === "waiting_to_be_packed" && (
                       <>
                         {selected.awb && (
-                          <Button type="button" variant="outline" size="sm" onClick={() => void printLabel(selected.id)}>
-                            Print shipping label
+                          <Button type="button" variant="outline" size="sm" disabled={labelLoading} onClick={() => void printLabel(selected.id)}>
+                            {labelLoading ? "Loading label…" : "View shipping label"}
                           </Button>
                         )}
                         <Button
@@ -572,6 +610,15 @@ function AdminOrders() {
                       </Button>
                     )}
                   </div>
+                  {labelPreview && (
+                    <div className="label-print-area space-y-3 border bg-white p-3">
+                      <div className="label-print-actions flex flex-wrap gap-2">
+                        <Button type="button" variant="ink" size="sm" onClick={printLabelPreview}>Print / Save as PDF</Button>
+                        <Button type="button" variant="outline" size="sm" onClick={() => setLabelPreview("")}>Close label</Button>
+                      </div>
+                      <img src={labelPreview} alt="Shipping label preview" className="mx-auto block max-h-[55vh] max-w-full object-contain" />
+                    </div>
+                  )}
                   {tracking && (
                     <div className="space-y-3 border bg-white p-3">
                       <div className="flex items-start justify-between gap-3">

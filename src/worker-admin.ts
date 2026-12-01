@@ -691,6 +691,9 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) {
         return json({ ok: false, error: "Payment must be confirmed before shipping" }, 400);
       }
+      if (source.shipmozo_order_id || source.awb || String(source.order_status) === "waiting_to_be_packed") {
+        return json({ ok: true, order: hydrateOrder(source), alreadyAccepted: true });
+      }
       try {
         const shipment = await acceptShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder);
         const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {

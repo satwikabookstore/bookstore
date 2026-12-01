@@ -324,6 +324,9 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
     if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(order.payment_status)) {
       return res.status(400).json({ ok: false, error: "Payment must be confirmed before accepting" });
     }
+    if (order.shipmozo_order_id || order.awb || order.order_status === "waiting_to_be_packed") {
+      return res.json({ ok: true, order, alreadyAccepted: true });
+    }
     const shipment = await acceptShipmozo(order);
     const updated = await updateOrderAdmin(req.params.id, { ...shipment, accepted_at: new Date().toISOString() });
     return res.json({ ok: true, order: updated });
