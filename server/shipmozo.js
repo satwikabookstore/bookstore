@@ -24,7 +24,11 @@ async function request(path, init = {}) {
   const text = await response.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
-  if (!response.ok || String(data.result) === "0") throw Object.assign(new Error(data.message || `Shipmozo request failed (${response.status})`), { status: 502 });
+  if (!response.ok || String(data.result) === "0") {
+    const nested = data.data && typeof data.data === "object" ? data.data : {};
+    const message = data.error || nested.error || data.message || nested.message || `Shipmozo request failed (${response.status})`;
+    throw Object.assign(new Error(message === "Error" ? `Shipmozo rejected ${path} (${response.status})` : message), { status: 502 });
+  }
   return data;
 }
 

@@ -36,7 +36,11 @@ async function request(env: unknown, path: string, init: RequestInit = {}) {
   const text = await response.text();
   let data: Row = {};
   try { data = text ? (JSON.parse(text) as Row) : {}; } catch { data = { message: text }; }
-  if (!response.ok || String(data.result) === "0") throw new Error(String(data.message || `Shipmozo request failed (${response.status})`));
+  if (!response.ok || String(data.result) === "0") {
+    const nested = data.data && typeof data.data === "object" ? data.data as Row : {};
+    const message = String(data.error || nested.error || data.message || nested.message || `Shipmozo request failed (${response.status})`);
+    throw new Error(message === "Error" ? `Shipmozo rejected ${path} (${response.status})` : message);
+  }
   return data;
 }
 
