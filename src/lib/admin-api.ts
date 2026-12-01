@@ -101,6 +101,10 @@ export function acceptAdminOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}/accept`, { method: "POST", body: "{}" });
 }
 
+export function cancelAdminOrder(id: string) {
+  return adminFetch(`/api/admin/orders/${id}/cancel`, { method: "POST", body: "{}" });
+}
+
 export function packAdminOrder(id: string, pickupDate?: string) {
   return adminFetch(`/api/admin/orders/${id}/pack`, { method: "POST", body: JSON.stringify({ pickup_date: pickupDate }) });
 }

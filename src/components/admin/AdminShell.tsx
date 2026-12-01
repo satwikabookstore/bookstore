@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Eye, LayoutDashboard, LibraryBig, LogOut, Menu, MessageSquareHeart, Settings, ShoppingBag, Tags, Ticket, X } from "lucide-react";
+import { Clock3, Eye, LayoutDashboard, LibraryBig, LogOut, Menu, MessageSquareHeart, Settings, ShoppingBag, Tags, Ticket, X } from "lucide-react";
 import { useState } from "react";
 import { adminSignOut } from "@/lib/supabase-client";
 import { cn } from "@/lib/utils";
@@ -9,6 +9,7 @@ const nav = [
   { to: "/admin/categories", label: "Categories", icon: Tags },
   { to: "/admin/products", label: "Books", icon: LibraryBig },
   { to: "/admin/orders", label: "Orders", icon: ShoppingBag },
+  { to: "/admin/orders", label: "Prospect orders", icon: Clock3, search: { view: "prospects" as const } },
   { to: "/admin/reviews", label: "Reviews", icon: MessageSquareHeart },
   { to: "/admin/coupons", label: "Coupons", icon: Ticket },
   { to: "/admin/settings", label: "Settings", icon: Settings },
@@ -16,16 +17,20 @@ const nav = [
 
 export function AdminShell({ children }: { children: React.ReactNode }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const search = useRouterState({ select: (state) => state.location.search });
   const [mobileOpen, setMobileOpen] = useState(false);
 
   const navigation = (mobile = false) => (
     <nav className={cn("flex flex-col gap-1", mobile ? "p-3" : "flex-1 px-3 py-5")} aria-label="Admin navigation">
       {nav.map((item) => {
-        const active = "exact" in item && item.exact ? pathname === item.to : pathname.startsWith(item.to);
+        const active = "search" in item
+          ? pathname === item.to && search.view === "prospects"
+          : "exact" in item && item.exact ? pathname === item.to : pathname.startsWith(item.to) && search.view !== "prospects";
         return (
           <Link
-            key={item.to}
+            key={`${item.to}-${item.label}`}
             to={item.to}
+            search={"search" in item ? item.search : undefined}
             onClick={() => setMobileOpen(false)}
             className={cn(
               "flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-bold transition",

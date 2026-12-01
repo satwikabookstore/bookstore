@@ -610,7 +610,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     });
   }
 
-  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|pack|schedule|label|track|ship|cod-remit|refund-advance))?$/);
+  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|pack|schedule|label|track|cancel|ship|cod-remit|refund-advance))?$/);
   const orderId = orderAction?.[1];
   if (orderId && isUuid(orderId)) {
     const id = orderId;
@@ -703,6 +703,19 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       } catch (error) {
         return json({ ok: false, error: error instanceof Error ? error.message : "Could not create shipment" }, 502);
       }
+    }
+    if (action === "cancel" && method === "POST") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=order_status,order_items(*)`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
+      if (["shipped", "in_transit", "out_for_delivery", "delivered", "rto"].includes(String(source.order_status))) {
+        return json({ ok: false, error: "Shipped or delivered orders cannot be cancelled here" }, 400);
+      }
+      const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
+        method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: "cancelled" }),
+      });
+      if (!saved.ok) return json({ ok: false, error: errorMessage(saved.data, "Could not cancel order") }, 400);
+      return json({ ok: true, order: Array.isArray(saved.data) ? hydrateOrder(saved.data[0] as OrderRow) : null });
     }
     if ((action === "pack" || action === "schedule") && method === "POST") {
       const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);

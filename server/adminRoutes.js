@@ -332,6 +332,20 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
   }
 });
 
+adminRouter.post("/orders/:id/cancel", async (req, res) => {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: "Order not found" });
+    if (["shipped", "in_transit", "out_for_delivery", "delivered", "rto"].includes(order.order_status)) {
+      return res.status(400).json({ ok: false, error: "Shipped or delivered orders cannot be cancelled here" });
+    }
+    const updated = await updateOrderAdmin(req.params.id, { order_status: "cancelled" });
+    return res.json({ ok: true, order: updated });
+  } catch (err) {
+    return res.status(err.status || 400).json({ ok: false, error: err.message || "Could not cancel order" });
+  }
+});
+
 async function packOrder(req, res) {
   try {
     const order = await getOrder(req.params.id);

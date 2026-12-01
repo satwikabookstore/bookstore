@@ -2,11 +2,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
-import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { codConfirmationText } from "@/lib/cod-copy";
 import {
   downloadOrdersCsv,
   acceptAdminOrder,
+  cancelAdminOrder,
   fetchAdminLabel,
   packAdminOrder,
   scheduleAdminPickup,
@@ -18,6 +19,9 @@ import {
 } from "@/lib/admin-api";
 
 export const Route = createFileRoute("/admin/orders")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    view: search.view === "prospects" ? "prospects" : undefined,
+  }),
   head: () => ({
     meta: [{ title: "Orders — Admin" }, { name: "robots", content: "noindex" }],
   }),
@@ -116,7 +120,7 @@ const WORKFLOW_TABS = [
 type WorkflowTab = (typeof WORKFLOW_TABS)[number]["id"];
 
 function workflowTabOf(o: { payment_status: string; order_status: string }): WorkflowTab {
-  if (UNPAID_STATUSES.includes(o.payment_status) || ["new", "pending"].includes(o.order_status)) return "pending";
+  if (["new", "pending"].includes(o.order_status)) return "pending";
   if (o.order_status === "waiting_to_be_packed") return "waiting_to_be_packed";
   if (["packed", "waiting_to_be_picked", "picked"].includes(o.order_status)) return "waiting_to_be_picked";
   if (["shipped", "in_transit", "out_for_delivery"].includes(o.order_status)) return "shipped";
@@ -153,6 +157,8 @@ function scanText(scan: Record<string, unknown>, keys: string[]) {
 }
 
 function AdminOrders() {
+  const { view } = Route.useSearch();
+  const isProspects = view === "prospects";
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<OrderRow | null>(null);
@@ -174,7 +180,9 @@ function AdminOrders() {
     [q, status, from, to],
   );
 
-  const visibleOrders = orders.filter((o) => workflowTabOf(o) === tab);
+  const paidOrders = orders.filter((o) => !UNPAID_STATUSES.includes(o.payment_status));
+  const prospectOrders = orders.filter((o) => UNPAID_STATUSES.includes(o.payment_status));
+  const visibleOrders = isProspects ? prospectOrders : paidOrders.filter((o) => workflowTabOf(o) === tab);
 
   const load = async () => {
     setLoading(true);
@@ -241,20 +249,35 @@ function AdminOrders() {
     }
   };
 
+  const rowAction = async (order: OrderRow, action: string) => {
+    if (action === "view" || action === "manual") {
+      setSelected(order);
+      setTracking(null);
+      setPickupDate(order.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+      return;
+    }
+    if (action === "cancel") {
+      if (!window.confirm(`Cancel order ${orderNumberOf(order)}?`)) return;
+      await applyAction(cancelAdminOrder(order.id), "Order cancelled");
+    }
+  };
+
   const lineItems = (o: OrderRow) => o.order_items || o.items || [];
 
   return (
     <div className="space-y-6">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
-          <h1 className="font-serif text-3xl">Orders</h1>
-          <p className="mt-1 text-sm text-muted-foreground">Customer orders from checkout</p>
+          <h1 className="font-serif text-3xl">{isProspects ? "Prospect orders" : "Orders"}</h1>
+          <p className="mt-1 text-sm text-muted-foreground">
+            {isProspects ? "Payment-started orders that are not successfully paid" : "Customer orders from checkout"}
+          </p>
         </div>
         <Button
           type="button"
           variant="outline"
           onClick={() =>
-            downloadOrdersCsv({ ...filters, payment_status: tab })
+            downloadOrdersCsv(isProspects ? filters : { ...filters, payment_status: tab })
               .then(() => toast.success("CSV downloaded"))
               .catch((e) => toast.error(e.message))
           }
@@ -287,7 +310,7 @@ function AdminOrders() {
         </div>
       </div>
 
-      <div>
+      {!isProspects && <div>
         <div className="flex flex-wrap gap-2" role="group" aria-label="Order workflow buckets">
           {WORKFLOW_TABS.map((t) => (
             <Button
@@ -297,7 +320,7 @@ function AdminOrders() {
               aria-pressed={tab === t.id}
               onClick={() => setTab(t.id)}
             >
-              {t.label} ({orders.filter((o) => workflowTabOf(o) === t.id).length})
+              {t.label} ({paidOrders.filter((o) => workflowTabOf(o) === t.id).length})
             </Button>
           ))}
         </div>
@@ -306,7 +329,12 @@ function AdminOrders() {
             Review the order and accept it. Accepted orders move to Waiting to be packed and receive the lowest-cost available courier.
           </p>
         )}
-      </div>
+      </div>}
+      {isProspects && (
+        <p className="border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
+          These customers reached payment but payment was not completed successfully. Use View order to inspect the full attempt before following up.
+        </p>
+      )}
 
       <div className="overflow-x-auto border bg-card">
         <table className="w-full min-w-[960px] text-left text-sm">
@@ -320,19 +348,20 @@ function AdminOrders() {
               <th className="p-3">Payment</th>
               <th className="p-3">Status</th>
               <th className="p-3">Tracking</th>
+              <th className="p-3">Actions</th>
             </tr>
           </thead>
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={8} className="p-6 text-muted-foreground">
+                <td colSpan={9} className="p-6 text-muted-foreground">
                   Loading…
                 </td>
               </tr>
             )}
             {!loading && visibleOrders.length === 0 && (
               <tr>
-                <td colSpan={8} className="p-6 text-muted-foreground">
+                <td colSpan={9} className="p-6 text-muted-foreground">
                   No orders in {WORKFLOW_TABS.find((item) => item.id === tab)?.label}.
                 </td>
               </tr>
@@ -372,19 +401,48 @@ function AdminOrders() {
                   </span>
                 </td>
                 <td className="p-3 font-mono text-xs">{o.tracking_number || o.awb || "—"}</td>
+                <td className="p-3" onClick={(event) => event.stopPropagation()}>
+                  <div className="flex min-w-[190px] items-center gap-2">
+                    {!isProspects && workflowTabOf(o) === "pending" && (
+                      <Button
+                        type="button"
+                        variant="ink"
+                        size="sm"
+                        onClick={() => void applyAction(acceptAdminOrder(o.id), "Order accepted and courier assigned")}
+                      >
+                        Accept
+                      </Button>
+                    )}
+                    <select
+                      aria-label={`Actions for ${orderNumberOf(o)}`}
+                      defaultValue=""
+                      className="h-9 border bg-white px-2 text-xs"
+                      onChange={(event) => {
+                        const action = event.target.value;
+                        event.currentTarget.value = "";
+                        void rowAction(o, action);
+                      }}
+                    >
+                      <option value="">Actions</option>
+                      <option value="view">View order</option>
+                      {!isProspects && !['shipped', 'delivered', 'exceptions'].includes(workflowTabOf(o)) && <option value="manual">Assign manually</option>}
+                      {!['shipped', 'delivered', 'exceptions'].includes(workflowTabOf(o)) && <option value="cancel">Cancel order</option>}
+                    </select>
+                  </div>
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
       </div>
 
-      <Sheet open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
+      <Dialog open={Boolean(selected)} onOpenChange={(o) => !o && setSelected(null)}>
+        <DialogContent className="max-h-[90vh] max-w-2xl overflow-y-auto">
           {selected && (
             <>
-              <SheetHeader>
-                <SheetTitle>Order detail</SheetTitle>
-              </SheetHeader>
+              <DialogHeader>
+                <DialogTitle>Order detail</DialogTitle>
+              </DialogHeader>
               <div className="mt-6 space-y-4 text-sm">
                 <p className="font-mono text-sm font-semibold">{orderNumberOf(selected)}</p>
                 <div>
@@ -703,8 +761,8 @@ function AdminOrders() {
               </div>
             </>
           )}
-        </SheetContent>
-      </Sheet>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
