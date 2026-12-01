@@ -1,0 +1,83 @@
+function settings() {
+  const base = String(process.env.SHIPMOZO_BASE_URL || "https://shipping-api.com/app/api/v1").replace(/\/$/, "");
+  const publicKey = String(process.env.SHIPMOZO_PUBLIC_KEY || "").trim();
+  const privateKey = String(process.env.SHIPMOZO_PRIVATE_KEY || "").trim();
+  const warehouseId = String(process.env.SHIPMOZO_WAREHOUSE_ID || "").trim();
+  const pickupPincode = String(process.env.SHIPMOZO_PICKUP_PINCODE || "").trim();
+  if (!publicKey || !privateKey) throw Object.assign(new Error("Shipmozo is not configured"), { status: 503 });
+  if (!warehouseId) throw Object.assign(new Error("SHIPMOZO_WAREHOUSE_ID is not configured"), { status: 503 });
+  return { base, publicKey, privateKey, warehouseId, pickupPincode };
+}
+
+async function request(path, init = {}) {
+  const config = settings();
+  if (!config.pickupPincode) throw Object.assign(new Error("SHIPMOZO_PICKUP_PINCODE is not configured"), { status: 503 });
+  const headers = { Accept: "application/json", "Content-Type": "application/json", "public-key": config.publicKey, "private-key": config.privateKey, ...(init.headers || {}) };
+  const response = await fetch(`${config.base}${path}`, { ...init, headers });
+  const text = await response.text();
+  let data = {};
+  try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
+  if (!response.ok || String(data.result) === "0") throw Object.assign(new Error(data.message || `Shipmozo request failed (${response.status})`), { status: 502 });
+  return data;
+}
+
+const digits = (value) => String(value ?? "").replace(/\D/g, "");
+const pin = (value) => Number(digits(value).slice(0, 6));
+const phone = (value) => Number(digits(value).slice(-10));
+const addressOf = (order) => (order.address && typeof order.address === "object" ? order.address : {});
+const publicOrderId = (order) => String(order.order_number || addressOf(order).order_number || `SN-${String(order.id || "").replace(/-/g, "").slice(0, 6)}`).toUpperCase();
+
+function payload(order, warehouseId) {
+  const address = addressOf(order);
+  const cod = order.payment_mode === "cod_advance";
+  return {
+    order_id: publicOrderId(order), order_date: new Date().toISOString().slice(0, 10), order_type: "ESSENTIALS",
+    consignee_name: String(order.customer_name || "").trim(), consignee_phone: phone(order.phone), consignee_email: String(order.email || "").trim(),
+    consignee_address_line_one: String(address.line1 || address.address || "").trim(), consignee_address_line_two: String(address.line2 || "").trim(),
+    consignee_pin_code: pin(address.postal || address.pincode), consignee_city: String(address.city || "").trim(), consignee_state: String(address.state || "").trim(),
+    product_detail: (order.order_items || []).map((item) => ({ name: String(item.name_snapshot || "Book"), sku_number: String(item.product_id || "BOOK"), quantity: Math.max(1, Number(item.quantity) || 1), discount: "", hsn: "4901", unit_price: Math.round(Number(item.price_paise_snapshot || 0) / 100), product_category: "Books" })),
+    payment_type: cod ? "COD" : "PREPAID", cod_amount: cod ? String(Math.round(Number(order.cod_amount_paise || order.total_paise || 0) / 100)) : "",
+    weight: Math.max(1, Math.round(Number(order.weight_grams || 200))), length: 10, width: 10, height: 5, warehouse_id: warehouseId, gst_ewaybill_number: "", gstin_number: "",
+  };
+}
+
+function options(value) {
+  if (Array.isArray(value)) return value.filter((item) => item && typeof item === "object");
+  if (!value || typeof value !== "object") return [];
+  for (const key of ["couriers", "courier_list", "rates", "rate_list", "data"]) {
+    const found = options(value[key]);
+    if (found.length) return found;
+  }
+  return [];
+}
+function courierId(option) { return Number(option.courier_id || option.courier_company_id || option.id || 0); }
+function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost"].map((key) => Number(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
+
+export async function acceptShipmozo(order) {
+  const config = settings();
+  const pushed = await request("/push-order", { method: "POST", body: JSON.stringify(payload(order, config.warehouseId)) });
+  const pushedData = pushed.data || {};
+  const shipmozoOrderId = String(pushedData.order_id || publicOrderId(order));
+  let selected = null;
+  const rate = await request("/rate-calculator", { method: "POST", body: JSON.stringify({ order_id: shipmozoOrderId, pickup_pincode: pin(config.pickupPincode), delivery_pincode: pin(addressOf(order).postal), payment_type: order.payment_mode === "cod_advance" ? "COD" : "PREPAID", shipment_type: "FORWARD", order_amount: Math.round(Number(order.total_paise || 0) / 100), type_of_package: "SPS", rov_type: "ROV_OWNER", cod_amount: "", weight: Math.max(1, Number(order.weight_grams || 200)), dimensions: [{ no_of_box: "1", length: "10", width: "10", height: "5" }] }) });
+  selected = options(rate.data).filter((item) => courierId(item) > 0 && item.available !== false && item.serviceable !== false).sort((a, b) => cost(a) - cost(b))[0] || null;
+  if (!selected) throw Object.assign(new Error("No serviceable courier rate was returned for this pincode"), { status: 400 });
+  const assigned = (await request("/assign-courier", { method: "POST", body: JSON.stringify({ order_id: shipmozoOrderId, courier_id: courierId(selected) }) })).data || {};
+  return { shipmozo_order_id: shipmozoOrderId, shipmozo_reference_id: String(pushedData.reference_id || shipmozoOrderId), courier_id: courierId(selected || assigned) || null, courier_cost: selected ? cost(selected) : null, awb: assigned.awb_number || null, tracking_number: assigned.awb_number || null, courier: assigned.courier_company || assigned.courier_company_service || assigned.courier || selected?.courier || null, lr_number: assigned.lr_number || null, order_status: "waiting_to_be_packed" };
+}
+
+export async function scheduleShipmozo(orderId) {
+  const result = await request("/schedule-pickup", { method: "POST", body: JSON.stringify({ order_id: orderId }) });
+  const data = result.data || {};
+  return { awb: data.awb_number || null, tracking_number: data.awb_number || null, courier: data.courier || null, lr_number: data.lr_number || null };
+}
+
+export async function labelShipmozo(awb) {
+  const result = await request(`/get-order-label/${encodeURIComponent(awb)}`);
+  return Array.isArray(result.data) ? result.data[0] || {} : result.data || {};
+}
+
+export async function trackShipmozo(awb) {
+  const result = await request(`/track-order?awb_number=${encodeURIComponent(awb)}`);
+  return result.data || {};
+}

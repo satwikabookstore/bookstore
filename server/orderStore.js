@@ -146,7 +146,7 @@ export async function createCheckoutOrder({ customer, address, totals, payment_m
     total_paise: orderTotal,
     currency: "INR",
     payment_status: payment.payment_status || (paymentMode === "cod_advance" ? "advance_pending" : "pending"),
-    order_status: "new",
+    order_status: "pending",
     razorpay_order_id: null,
     razorpay_payment_id: null,
     payment_method,
@@ -534,7 +534,7 @@ async function markAdvancePaid(order, razorpayPaymentId) {
   const patch = {
     payment_status: "advance_paid",
     razorpay_payment_id: razorpayPaymentId,
-    order_status: "new",
+    order_status: "pending",
     cod_status: "to_collect",
   };
 
@@ -565,7 +565,7 @@ async function markAdvancePaid(order, razorpayPaymentId) {
         .update({
           payment_status: "paid",
           razorpay_payment_id: razorpayPaymentId,
-          order_status: "new",
+          order_status: "pending",
           address: {
             ...(order.address || {}),
             cod: {
@@ -830,6 +830,14 @@ export async function updateOrderAdmin(id, patch) {
     "cod_status",
     "cod_remitted_at",
     "cod_amount_paise",
+    "shipmozo_order_id",
+    "shipmozo_reference_id",
+    "lr_number",
+    "courier_id",
+    "courier_cost",
+    "pickup_date",
+    "accepted_at",
+    "packed_at",
   ];
   const updates = {};
   for (const k of allowed) {
@@ -847,7 +855,11 @@ export async function updateOrderAdmin(id, patch) {
   if (updates.order_status) {
     const ok = [
       "new",
+      "pending",
+      "waiting_to_be_packed",
       "packed",
+      "waiting_to_be_picked",
+      "picked",
       "shipped",
       "in_transit",
       "out_for_delivery",

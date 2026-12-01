@@ -18,6 +18,13 @@ export function runtimeEnv(): Record<string, string> {
     "SUPABASE_URL",
     "SUPABASE_ANON_KEY",
     "SUPABASE_SERVICE_ROLE_KEY",
+    "SHIPMOZO_BASE_URL",
+    "SHIPMOZO_PUBLIC_KEY",
+    "SHIPMOZO_PRIVATE_KEY",
+    "SHIPMOZO_WAREHOUSE_ID",
+    "SHIPMOZO_PICKUP_PINCODE",
+    "SHIPMOZO_SYNC_SECRET",
+    "SITE_URL",
   ];
   const env: Record<string, string> = {};
   for (const name of names) {

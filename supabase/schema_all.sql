@@ -393,6 +393,15 @@ alter table public.orders
 alter table public.orders
   add column if not exists shiprocket_shipment_id text;
 
+alter table public.orders add column if not exists shipmozo_order_id text;
+alter table public.orders add column if not exists shipmozo_reference_id text;
+alter table public.orders add column if not exists lr_number text;
+alter table public.orders add column if not exists courier_id integer;
+alter table public.orders add column if not exists courier_cost numeric(10,2);
+alter table public.orders add column if not exists pickup_date date;
+alter table public.orders add column if not exists accepted_at timestamptz;
+alter table public.orders add column if not exists packed_at timestamptz;
+
 create index if not exists orders_awb_idx on public.orders (awb);
 
 -- Expand order_status for courier lifecycle (drop old check, add new)
@@ -400,8 +409,12 @@ alter table public.orders drop constraint if exists orders_order_status_check;
 alter table public.orders
   add constraint orders_order_status_check
   check (order_status in (
+    'pending',
     'new',
+    'waiting_to_be_packed',
     'packed',
+    'waiting_to_be_picked',
+    'picked',
     'shipped',
     'in_transit',
     'out_for_delivery',

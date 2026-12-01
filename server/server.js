@@ -261,7 +261,7 @@ app.get("/api/settings/cod", async (_req, res) => {
 });
 
 app.post("/api/shipping/webhook", (_req, res) => {
-  res.status(410).json({ ok: false, error: "Automatic shipment integration is disabled; update tracking manually in admin." });
+  res.status(410).json({ ok: false, error: "Shipmozo webhooks are not documented; use the protected /api/shipping/sync polling endpoint." });
 });
 
 /** Public catalog — active products only (DB or local seed). */

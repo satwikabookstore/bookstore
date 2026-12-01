@@ -97,6 +97,27 @@ export function updateAdminOrder(id: string, body: Record<string, unknown>) {
   return adminFetch(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
+export function acceptAdminOrder(id: string) {
+  return adminFetch(`/api/admin/orders/${id}/accept`, { method: "POST", body: "{}" });
+}
+
+export function packAdminOrder(id: string, pickupDate?: string) {
+  return adminFetch(`/api/admin/orders/${id}/pack`, { method: "POST", body: JSON.stringify({ pickup_date: pickupDate }) });
+}
+
+export function scheduleAdminPickup(id: string, pickupDate: string) {
+  return adminFetch(`/api/admin/orders/${id}/schedule`, { method: "POST", body: JSON.stringify({ pickup_date: pickupDate }) });
+}
+
+export function syncAdminCourierStatus(id: string) {
+  return adminFetch(`/api/admin/orders/${id}/track`, { method: "POST", body: "{}" });
+}
+
+export async function fetchAdminLabel(id: string) {
+  const data = await adminFetch(`/api/admin/orders/${id}/label`);
+  return data as { ok: true; label?: { label?: string } };
+}
+
 export function remitCodOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}/cod-remit`, { method: "POST", body: "{}" });
 }

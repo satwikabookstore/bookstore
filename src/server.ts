@@ -7,6 +7,7 @@ import { publicAdminResponse } from "./worker-admin";
 import { publicCatalogResponse } from "./worker-catalog";
 import { publicOrdersResponse } from "./worker-orders";
 import { runtimeEnv } from "./worker-env";
+import { shippingSyncResponse } from "./worker-shipping";
 
 // h3 swallows in-handler throws into a normal 500 Response with body
 // {"unhandled":true,"message":"HTTPError"} — try/catch alone never fires for those.
@@ -38,6 +39,8 @@ export default createServerEntry({
   async fetch(request) {
     try {
       const env = runtimeEnv();
+      const shippingSync = await shippingSyncResponse(request, env);
+      if (shippingSync) return shippingSync;
       const admin = await publicAdminResponse(request, env);
       if (admin) return admin;
       const orders = await publicOrdersResponse(request);

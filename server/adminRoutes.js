@@ -19,6 +19,7 @@ import {
 import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
 import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
+import { acceptShipmozo, labelShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -316,8 +317,63 @@ adminRouter.post("/orders/:id/refund-advance", async (req, res) => {
   }
 });
 
+adminRouter.post("/orders/:id/accept", async (req, res) => {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: "Order not found" });
+    if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(order.payment_status)) {
+      return res.status(400).json({ ok: false, error: "Payment must be confirmed before accepting" });
+    }
+    const shipment = await acceptShipmozo(order);
+    const updated = await updateOrderAdmin(req.params.id, { ...shipment, accepted_at: new Date().toISOString() });
+    return res.json({ ok: true, order: updated });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not accept order" });
+  }
+});
+
+async function packOrder(req, res) {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: "Order not found" });
+    if (order.order_status !== "waiting_to_be_packed") return res.status(400).json({ ok: false, error: "Accept the order before packing" });
+    const pickup = await scheduleShipmozo(order.shipmozo_order_id);
+    const updated = await updateOrderAdmin(req.params.id, { ...pickup, order_status: "waiting_to_be_picked", pickup_date: req.body?.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10), packed_at: new Date().toISOString() });
+    return res.json({ ok: true, order: updated });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not pack order" });
+  }
+}
+
+adminRouter.post("/orders/:id/pack", packOrder);
+adminRouter.post("/orders/:id/schedule", packOrder);
+
+adminRouter.get("/orders/:id/label", async (req, res) => {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order?.awb) return res.status(400).json({ ok: false, error: "An AWB is required before printing the label" });
+    return res.json({ ok: true, label: await labelShipmozo(order.awb) });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not load label" });
+  }
+});
+
+adminRouter.post("/orders/:id/track", async (req, res) => {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order?.awb) return res.status(400).json({ ok: false, error: "An AWB is required before tracking" });
+    const tracking = await trackShipmozo(order.awb);
+    const raw = String(tracking.current_status || "").toLowerCase();
+    const order_status = raw.includes("delivered") ? "delivered" : raw.includes("rto") || raw.includes("return") ? "rto" : raw.includes("picked") || raw.includes("transit") || raw.includes("out for delivery") ? "shipped" : "waiting_to_be_picked";
+    const updated = await updateOrderAdmin(req.params.id, { order_status });
+    return res.json({ ok: true, tracking, order: updated });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not sync courier status" });
+  }
+});
+
 adminRouter.post("/orders/:id/ship", async (req, res) => {
-  res.status(410).json({ ok: false, error: "Automatic shipment integration is disabled; update tracking manually." });
+  res.status(400).json({ ok: false, error: "Use Accept order, then Pack or Pack & schedule." });
 });
 
 // --- Reviews ---

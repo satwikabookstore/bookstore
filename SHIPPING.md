@@ -1,6 +1,23 @@
-# Manual shipping workflow
+# Shipmozo shipping automation
 
-Automatic courier integrations are currently disabled. Checkout does not call a courier API, create a shipment, reserve a waybill, generate a label, or synchronize tracking events.
+Configure `SHIPMOZO_PUBLIC_KEY`, `SHIPMOZO_PRIVATE_KEY`, and `SHIPMOZO_WAREHOUSE_ID` as
+server-only environment variables. The base URL defaults to the URL in the supplied guide.
+Apply the shipping migration before enabling this integration.
+
+After successful Razorpay verification, the order appears in Pending. When an admin accepts
+it, the worker pushes it to Shipmozo, rates available couriers, and assigns the lowest-cost
+serviceable option. If the courier API is unavailable, payment still succeeds and the order
+can be retried from the admin workflow.
+
+The guide documents tracking by polling rather than a webhook. Run `GET /api/shipping/sync`
+with the configured `x-shipping-sync-secret` on a schedule to import picked and delivered
+statuses.
+
+## Fallback workflow
+
+If Shipmozo is not configured or shipment creation fails, staff can still arrange a shipment
+manually from `/admin/orders` by entering the courier name, tracking number, tracking URL, and
+status. The checkout does not depend on the courier API being available.
 
 ## Checkout pricing
 

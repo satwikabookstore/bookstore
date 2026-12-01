@@ -1,5 +1,12 @@
 import { publicSupabaseFromEnv } from "./worker-catalog";
 import { runtimeEnv } from "./worker-env";
+import {
+  acceptShipment,
+  getShipmentLabel,
+  scheduleShipmentPickup,
+  trackShipment,
+  type ShipmozoOrder,
+} from "./lib/shipmozo";
 
 type PublicSupabase = { url: string; key: string };
 type AdminUser = { id: string; email: string | null };
@@ -603,7 +610,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     });
   }
 
-  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(ship|cod-remit|refund-advance))?$/);
+  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|pack|schedule|label|track|ship|cod-remit|refund-advance))?$/);
   const orderId = orderAction?.[1];
   if (orderId && isUuid(orderId)) {
     const id = orderId;
@@ -631,6 +638,14 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
         "cod_status",
         "cod_remitted_at",
         "cod_amount_paise",
+        "shipmozo_order_id",
+        "shipmozo_reference_id",
+        "lr_number",
+        "courier_id",
+        "courier_cost",
+        "pickup_date",
+        "accepted_at",
+        "packed_at",
       ];
       const updates: Record<string, unknown> = {};
       for (const key of allowed) {
@@ -669,10 +684,87 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       const order = Array.isArray(result.data) ? result.data[0] : null;
       return json({ ok: true, order: order ? hydrateOrder(order as OrderRow) : null });
     }
-    if ((action === "ship" || action === "refund-advance") && method === "POST") {
+    if (action === "accept" && method === "POST") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
+      if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) {
+        return json({ ok: false, error: "Payment must be confirmed before shipping" }, 400);
+      }
+      try {
+        const shipment = await acceptShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder);
+        const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
+          method: "PATCH",
+          headers: { Prefer: "return=representation" },
+          body: JSON.stringify({ ...shipment, accepted_at: new Date().toISOString() }),
+        });
+        if (!saved.ok) return json({ ok: false, error: errorMessage(saved.data, "Could not save shipment") }, 400);
+        return json({ ok: true, order: Array.isArray(saved.data) ? hydrateOrder(saved.data[0] as OrderRow) : null });
+      } catch (error) {
+        return json({ ok: false, error: error instanceof Error ? error.message : "Could not create shipment" }, 502);
+      }
+    }
+    if ((action === "pack" || action === "schedule") && method === "POST") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
+      if (String(source.order_status) !== "waiting_to_be_packed") return json({ ok: false, error: "Accept the order before packing" }, 400);
+      const input = await readBody(request);
+      const date = String(input.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+      let pickup: Record<string, unknown> = {};
+      try {
+        pickup = await scheduleShipmentPickup(runtimeEnv(), String(source.shipmozo_order_id || ""));
+      } catch (error) {
+        return json({ ok: false, error: error instanceof Error ? error.message : "Could not schedule pickup" }, 502);
+      }
+      const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
+        method: "PATCH",
+        headers: { Prefer: "return=representation" },
+        body: JSON.stringify({
+          ...pickup,
+          tracking_number: pickup.awb || source.tracking_number,
+          order_status: "waiting_to_be_picked",
+          pickup_date: date,
+          packed_at: new Date().toISOString(),
+        }),
+      });
+      if (!saved.ok) return json({ ok: false, error: errorMessage(saved.data, "Could not save packing status") }, 400);
+      return json({ ok: true, order: Array.isArray(saved.data) ? hydrateOrder(saved.data[0] as OrderRow) : null });
+    }
+    if (action === "label" && method === "GET") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=awb`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source?.awb) return json({ ok: false, error: "An AWB is required before printing the label" }, 400);
+      try {
+        return json({ ok: true, label: await getShipmentLabel(runtimeEnv(), String(source.awb)) });
+      } catch (error) {
+        return json({ ok: false, error: error instanceof Error ? error.message : "Could not load label" }, 502);
+      }
+    }
+    if (action === "track" && method === "POST") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=awb`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source?.awb) return json({ ok: false, error: "An AWB is required before tracking" }, 400);
+      try {
+        const tracking = await trackShipment(runtimeEnv(), String(source.awb));
+        const raw = String(tracking.current_status || "").toLowerCase();
+        const status = raw.includes("delivered") ? "delivered" : raw.includes("picked") ? "shipped" : raw.includes("out for delivery") || raw.includes("in transit") ? "shipped" : "waiting_to_be_picked";
+        const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
+          method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: status }),
+        });
+        if (!saved.ok) return json({ ok: false, error: errorMessage(saved.data, "Could not update courier status") }, 400);
+        return json({ ok: true, tracking, order: Array.isArray(saved.data) ? hydrateOrder(saved.data[0] as OrderRow) : null });
+      } catch (error) {
+        return json({ ok: false, error: error instanceof Error ? error.message : "Could not sync courier status" }, 502);
+      }
+    }
+    if (action === "ship" && method === "POST") {
+      return json({ ok: false, error: "Use Accept order, then Pack or Pack & schedule." }, 400);
+    }
+    if (action === "refund-advance" && method === "POST") {
       return json(
-        { ok: false, error: action === "ship" ? "Automatic shipment integration is disabled; update tracking manually." : "Refund action is unavailable." },
-        action === "ship" ? 410 : 501,
+        { ok: false, error: "Refund action is unavailable." },
+        501,
       );
     }
   }

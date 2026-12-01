@@ -9,7 +9,7 @@ A full-stack book e-commerce application for Satwika Book Store. Customers can s
 - Featured, price, rating, and alphabetical sorting
 - Book detail pages with metadata, availability, related titles, and quantity controls
 - Persistent cart and wishlist
-- Razorpay-only online checkout, manual fulfilment, order confirmation, and tracking
+- Razorpay-only online checkout, Shipmozo shipment automation with manual fallback, order confirmation, and tracking
 - Customer sign-in/sign-up through Supabase Auth
 - Admin CRUD for categories and books, including cover uploads and stock control
 - Responsive customer and admin layouts
@@ -20,7 +20,7 @@ A full-stack book e-commerce application for Satwika Book Store. Customers can s
 - Express API in `server/`
 - Supabase database, authentication, and storage
 - Local JSON catalog fallback for development
-- Razorpay payments and manually managed shipping
+- Razorpay payments and Shipmozo/manual shipping workflows
 
 ## Local development
 
@@ -86,6 +86,12 @@ SUPABASE_SERVICE_ROLE_KEY=your-service-role-key
 RAZORPAY_KEY_ID=rzp_test_...
 RAZORPAY_KEY_SECRET=...
 RAZORPAY_WEBHOOK_SECRET=...
+SHIPMOZO_BASE_URL=https://shipping-api.com/app/api/v1
+SHIPMOZO_PUBLIC_KEY=...
+SHIPMOZO_PRIVATE_KEY=...
+SHIPMOZO_WAREHOUSE_ID=...
+SHIPMOZO_PICKUP_PINCODE=...
+SHIPMOZO_SYNC_SECRET=...
 ALLOWED_ORIGINS=http://localhost:5173
 ```
 
@@ -106,5 +112,7 @@ node --test server/*.test.js
 - Set `VITE_API_URL` to the deployed Express API and include the storefront origin in `ALLOWED_ORIGINS`.
 - Keep all secret keys on the API host only.
 - Configure the Razorpay webhook at `/api/razorpay/webhook`.
-- Arrange shipments manually and save the courier, tracking number, tracking URL, and order status from `/admin/orders`.
+- Apply the shipping migration and configure Shipmozo credentials plus warehouse ID.
+- Verify an order pushes to Shipmozo after successful payment; retry from `/admin/orders` if needed.
+- Schedule `GET /api/shipping/sync` with `x-shipping-sync-secret: <SHIPMOZO_SYNC_SECRET>` every few minutes to import picked, shipped, and delivered statuses.
 - Verify category creation, book creation, cart, checkout, and order tracking in production.

@@ -276,7 +276,7 @@ async function createOrder(request: Request, env: unknown) {
       total_paise: orderTotal,
       currency: "INR",
       payment_status: "pending",
-      order_status: "new",
+      order_status: "pending",
       payment_method: "razorpay",
       ...(appliedCode ? { coupon_code: appliedCode, discount_paise: discountPaise } : {}),
     },
@@ -342,11 +342,16 @@ function safeEqual(a: string, b: string) {
 }
 
 type PaidOrderRow = {
+  id?: string;
+  order_number?: string;
   email?: string;
   customer_name?: string;
   total_paise?: number;
   address?: Record<string, unknown> | null;
   order_items?: OrderEmailItem[];
+  weight_grams?: number;
+  payment_mode?: string;
+  cod_amount_paise?: number;
 };
 
 async function verifyOrder(request: Request, env: unknown) {

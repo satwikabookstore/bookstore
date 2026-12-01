@@ -6,6 +6,11 @@ import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sh
 import { codConfirmationText } from "@/lib/cod-copy";
 import {
   downloadOrdersCsv,
+  acceptAdminOrder,
+  fetchAdminLabel,
+  packAdminOrder,
+  scheduleAdminPickup,
+  syncAdminCourierStatus,
   fetchAdminOrders,
   refundCodAdvance,
   remitCodOrder,
@@ -46,6 +51,11 @@ type OrderRow = {
   label_url?: string | null;
   shipping_charge?: number | null;
   weight_grams?: number | null;
+  courier_id?: number | null;
+  courier_cost?: number | null;
+  pickup_date?: string | null;
+  accepted_at?: string | null;
+  packed_at?: string | null;
   created_at: string;
   order_items?: Array<{
     id: string;
@@ -60,9 +70,23 @@ type OrderRow = {
   }>;
 };
 
+type TrackingSnapshot = {
+  courier?: string | null;
+  awb_number?: string | null;
+  current_status?: string | null;
+  expected_delivery_date?: string | null;
+  status_time?: string | null;
+  scan_detail?: Array<Record<string, unknown>> | null;
+  [key: string]: unknown;
+};
+
 const ORDER_STATUSES = [
+  "pending",
   "new",
+  "waiting_to_be_packed",
   "packed",
+  "waiting_to_be_picked",
+  "picked",
   "shipped",
   "in_transit",
   "out_for_delivery",
@@ -80,15 +104,24 @@ function orderNumberOf(o: { id: string; order_number?: string | null; address?: 
 /** Statuses where no money has been confirmed. Everything else counts as paid. */
 const UNPAID_STATUSES = ["pending", "advance_pending", "failed", "expired"];
 
-const PAYMENT_TABS = [
-  { id: "paid", label: "Paid" },
+const WORKFLOW_TABS = [
   { id: "pending", label: "Pending" },
+  { id: "waiting_to_be_packed", label: "Waiting to be packed" },
+  { id: "waiting_to_be_picked", label: "Waiting to be picked" },
+  { id: "shipped", label: "Shipped" },
+  { id: "delivered", label: "Delivered" },
+  { id: "exceptions", label: "Exceptions" },
 ] as const;
 
-type PaymentTab = (typeof PAYMENT_TABS)[number]["id"];
+type WorkflowTab = (typeof WORKFLOW_TABS)[number]["id"];
 
-function paymentTabOf(o: { payment_status: string }): PaymentTab {
-  return UNPAID_STATUSES.includes(o.payment_status) ? "pending" : "paid";
+function workflowTabOf(o: { payment_status: string; order_status: string }): WorkflowTab {
+  if (UNPAID_STATUSES.includes(o.payment_status) || ["new", "pending"].includes(o.order_status)) return "pending";
+  if (o.order_status === "waiting_to_be_packed") return "waiting_to_be_packed";
+  if (["packed", "waiting_to_be_picked", "picked"].includes(o.order_status)) return "waiting_to_be_picked";
+  if (["shipped", "in_transit", "out_for_delivery"].includes(o.order_status)) return "shipped";
+  if (o.order_status === "delivered") return "delivered";
+  return "exceptions";
 }
 
 function statusBadgeClass(status: string) {
@@ -107,13 +140,27 @@ function statusBadgeClass(status: string) {
   }
 }
 
+function trackingJourney(snapshot: TrackingSnapshot | null) {
+  const scans = snapshot?.scan_detail;
+  return Array.isArray(scans) ? scans : [];
+}
+
+function scanText(scan: Record<string, unknown>, keys: string[]) {
+  for (const key of keys) {
+    if (scan[key] != null && String(scan[key]).trim()) return String(scan[key]);
+  }
+  return "—";
+}
+
 function AdminOrders() {
   const [orders, setOrders] = useState<OrderRow[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<OrderRow | null>(null);
   const [q, setQ] = useState("");
   const [status, setStatus] = useState("");
-  const [tab, setTab] = useState<PaymentTab>("paid");
+  const [tab, setTab] = useState<WorkflowTab>("pending");
+  const [pickupDate, setPickupDate] = useState("");
+  const [tracking, setTracking] = useState<TrackingSnapshot | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
 
@@ -127,7 +174,7 @@ function AdminOrders() {
     [q, status, from, to],
   );
 
-  const visibleOrders = orders.filter((o) => paymentTabOf(o) === tab);
+  const visibleOrders = orders.filter((o) => workflowTabOf(o) === tab);
 
   const load = async () => {
     setLoading(true);
@@ -154,6 +201,43 @@ function AdminOrders() {
       toast.success("Order updated");
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Update failed");
+    }
+  };
+
+  const applyAction = async (action: Promise<{ order: OrderRow }>, success: string) => {
+    try {
+      const data = await action;
+      setOrders((prev) => prev.map((o) => (o.id === data.order.id ? { ...o, ...data.order } : o)));
+      setSelected((s) => (s?.id === data.order.id ? { ...s, ...data.order } : s));
+      toast.success(success);
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Action failed");
+    }
+  };
+
+  const printLabel = async (id: string) => {
+    try {
+      const data = await fetchAdminLabel(id);
+      const label = data.label?.label;
+      if (!label) throw new Error("Label is not available yet");
+      const popup = window.open("", "_blank", "noopener,noreferrer");
+      if (!popup) throw new Error("Allow pop-ups to print the label");
+      popup.document.write(`<title>Shipping label</title><img src="${label}" style="max-width:100%" onload="window.print()" />`);
+      popup.document.close();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not print label");
+    }
+  };
+
+  const trackOrder = async (id: string) => {
+    try {
+      const data = await syncAdminCourierStatus(id);
+      setTracking((data.tracking || null) as TrackingSnapshot | null);
+      setOrders((prev) => prev.map((o) => (o.id === id ? { ...o, ...data.order } : o)));
+      setSelected((s) => (s?.id === id ? { ...s, ...data.order } : s));
+      toast.success("Tracking journey loaded");
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : "Could not load tracking");
     }
   };
 
@@ -204,8 +288,8 @@ function AdminOrders() {
       </div>
 
       <div>
-        <div className="flex flex-wrap gap-2" role="group" aria-label="Payment section">
-          {PAYMENT_TABS.map((t) => (
+        <div className="flex flex-wrap gap-2" role="group" aria-label="Order workflow buckets">
+          {WORKFLOW_TABS.map((t) => (
             <Button
               key={t.id}
               type="button"
@@ -213,13 +297,13 @@ function AdminOrders() {
               aria-pressed={tab === t.id}
               onClick={() => setTab(t.id)}
             >
-              {t.label} ({orders.filter((o) => paymentTabOf(o) === t.id).length})
+              {t.label} ({orders.filter((o) => workflowTabOf(o) === t.id).length})
             </Button>
           ))}
         </div>
         {tab === "pending" && (
           <p className="mt-3 border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900">
-            Payment is not confirmed for these orders. Check Razorpay before packing or shipping any of them.
+            Review the order and accept it. Accepted orders move to Waiting to be packed and receive the lowest-cost available courier.
           </p>
         )}
       </div>
@@ -249,7 +333,7 @@ function AdminOrders() {
             {!loading && visibleOrders.length === 0 && (
               <tr>
                 <td colSpan={8} className="p-6 text-muted-foreground">
-                  No {tab} orders.
+                  No orders in {WORKFLOW_TABS.find((item) => item.id === tab)?.label}.
                 </td>
               </tr>
             )}
@@ -257,7 +341,11 @@ function AdminOrders() {
               <tr
                 key={o.id}
                 className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
-                onClick={() => setSelected(o)}
+                onClick={() => {
+                  setSelected(o);
+                  setTracking(null);
+                  setPickupDate(o.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
+                }}
               >
                 <td className="p-3 font-mono text-xs font-semibold">{orderNumberOf(o)}</td>
                 <td className="p-3">{new Date(o.created_at).toLocaleString()}</td>
@@ -361,12 +449,101 @@ function AdminOrders() {
                 </div>
 
                 <div className="space-y-3 border bg-secondary/40 p-3">
-                  <p className="text-xs tracking-wider uppercase">Manual fulfilment</p>
+                  <p className="text-xs tracking-wider uppercase">Seller workflow</p>
                   <span
                     className={`inline-block px-2 py-0.5 text-[0.65rem] uppercase tracking-wider ${statusBadgeClass(selected.order_status)}`}
                   >
                     {selected.order_status.replace(/_/g, " ")}
                   </span>
+                  {selected.courier && (
+                    <p className="text-xs text-muted-foreground">
+                      Courier: <span className="font-medium text-foreground">{selected.courier}</span>
+                      {selected.courier_cost != null ? ` · ₹${Number(selected.courier_cost).toFixed(2)}` : ""}
+                    </p>
+                  )}
+                  {selected.pickup_date && <p className="text-xs text-muted-foreground">Pickup date: {selected.pickup_date}</p>}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    {workflowTabOf(selected) === "pending" && !UNPAID_STATUSES.includes(selected.payment_status) && (
+                      <Button
+                        type="button"
+                        variant="ink"
+                        size="sm"
+                        onClick={() => void applyAction(acceptAdminOrder(selected.id), "Order accepted and courier assigned")}
+                      >
+                        Accept order
+                      </Button>
+                    )}
+                    {workflowTabOf(selected) === "waiting_to_be_packed" && (
+                      <>
+                        {selected.awb && (
+                          <Button type="button" variant="outline" size="sm" onClick={() => void printLabel(selected.id)}>
+                            Print shipping label
+                          </Button>
+                        )}
+                        <Button
+                          type="button"
+                          variant="ink"
+                          size="sm"
+                          onClick={() => void applyAction(packAdminOrder(selected.id), "Packed; pickup scheduled for the latest available date")}
+                        >
+                          Pack now
+                        </Button>
+                        <label className="flex items-center gap-2 text-xs">
+                          <span>Pickup date</span>
+                          <input type="date" value={pickupDate} onChange={(event) => setPickupDate(event.target.value)} className="h-9 border bg-white px-2" />
+                        </label>
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={!pickupDate}
+                          onClick={() => void applyAction(scheduleAdminPickup(selected.id, pickupDate), "Packed and pickup date scheduled")}
+                        >
+                          Pack & schedule
+                        </Button>
+                      </>
+                    )}
+                    {["waiting_to_be_picked", "shipped"].includes(workflowTabOf(selected)) && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => void applyAction(syncAdminCourierStatus(selected.id), "Courier status synced") }>
+                        Sync courier status
+                      </Button>
+                    )}
+                    {["shipped", "delivered"].includes(workflowTabOf(selected)) && selected.awb && (
+                      <Button type="button" variant="ink" size="sm" onClick={() => void trackOrder(selected.id)}>
+                        Track shipment
+                      </Button>
+                    )}
+                  </div>
+                  {tracking && (
+                    <div className="space-y-3 border bg-white p-3">
+                      <div className="flex items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs tracking-wider text-muted-foreground uppercase">Tracking journey</p>
+                          <p className="mt-1 font-medium">{tracking.current_status || "Status unavailable"}</p>
+                        </div>
+                        <span className="font-mono text-xs">{tracking.awb_number || selected.awb}</span>
+                      </div>
+                      <div className="grid grid-cols-2 gap-2 text-xs text-muted-foreground">
+                        <p>Courier: <span className="text-foreground">{tracking.courier || selected.courier || "—"}</span></p>
+                        <p>Expected: <span className="text-foreground">{tracking.expected_delivery_date || "—"}</span></p>
+                      </div>
+                      {trackingJourney(tracking).length > 0 ? (
+                        <ol className="space-y-3 border-l pl-4">
+                          {trackingJourney(tracking).map((scan, index) => (
+                            <li key={`${index}-${scanText(scan, ["status", "activity", "scan"])}`} className="relative">
+                              <span className="absolute -left-[1.35rem] top-1 size-2 rounded-full bg-primary" />
+                              <p className="font-medium">{scanText(scan, ["status", "activity", "scan", "description"])}</p>
+                              <p className="text-xs text-muted-foreground">
+                                {scanText(scan, ["location", "city", "hub"])} · {scanText(scan, ["date", "status_time", "time", "created_at"])}
+                              </p>
+                            </li>
+                          ))}
+                        </ol>
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No scan events have been returned by the courier yet.</p>
+                      )}
+                    </div>
+                  )}
                   <label className="block text-xs tracking-wider uppercase">
                     Courier name
                     <input
@@ -416,13 +593,10 @@ function AdminOrders() {
                       variant="ink"
                       size="sm"
                       onClick={() => {
-                        const hasTracking = Boolean(selected.tracking_number || selected.awb || selected.tracking_url);
-                        const promote = hasTracking && ["new", "packed"].includes(selected.order_status || "new");
                         void saveStatus(selected.id, {
                           courier: selected.courier || null,
                           tracking_number: selected.tracking_number || selected.awb || null,
                           tracking_url: selected.tracking_url || null,
-                          ...(promote ? { order_status: "shipped" } : {}),
                         });
                       }}
                     >
