@@ -19,7 +19,7 @@ import {
 import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
 import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
-import { acceptShipmozo, labelShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
+import { acceptShipmozo, cancelShipmozo, labelShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -342,6 +342,9 @@ adminRouter.post("/orders/:id/cancel", async (req, res) => {
     if (!order) return res.status(404).json({ ok: false, error: "Order not found" });
     if (["shipped", "in_transit", "out_for_delivery", "delivered", "rto"].includes(order.order_status)) {
       return res.status(400).json({ ok: false, error: "Shipped or delivered orders cannot be cancelled here" });
+    }
+    if (order.shipmozo_order_id && order.awb) {
+      await cancelShipmozo(order.shipmozo_order_id, order.awb);
     }
     const updated = await updateOrderAdmin(req.params.id, { order_status: "cancelled" });
     return res.json({ ok: true, order: updated });

@@ -83,6 +83,11 @@ export async function scheduleShipmozo(orderId) {
   return { awb: data.awb_number || null, tracking_number: data.awb_number || null, courier: data.courier || null, lr_number: data.lr_number || null };
 }
 
+export async function cancelShipmozo(orderId, awb) {
+  const result = await request("/cancel-order", { method: "POST", body: JSON.stringify({ order_id: orderId, awb_number: Number(awb) || awb }) });
+  return result.data || {};
+}
+
 export async function labelShipmozo(awb) {
   const result = await request(`/get-order-label/${encodeURIComponent(awb)}`);
   return Array.isArray(result.data) ? result.data[0] || {} : result.data || {};

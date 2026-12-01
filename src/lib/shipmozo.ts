@@ -130,6 +130,11 @@ export async function scheduleShipmentPickup(env: unknown, orderId: string) {
   return { awb: String(data.awb_number || "") || null, courier: String(data.courier || "") || null, lr_number: String(data.lr_number || "") || null };
 }
 
+export async function cancelShipment(env: unknown, orderId: string, awb: string) {
+  const response = await request(env, "/cancel-order", { method: "POST", body: JSON.stringify({ order_id: orderId, awb_number: Number(awb) || awb }) });
+  return (response.data || {}) as Row;
+}
+
 export async function getShipmentLabel(env: unknown, awb: string) {
   const response = await request(env, `/get-order-label/${encodeURIComponent(awb)}`);
   const data = Array.isArray(response.data) ? response.data[0] : response.data;

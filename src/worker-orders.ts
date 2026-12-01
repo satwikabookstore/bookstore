@@ -6,6 +6,7 @@
  * at checkout. Only non-sensitive summary fields are returned (no name, address or email).
  */
 import { runtimeEnv } from "./worker-env";
+import { trackShipment } from "./lib/shipmozo";
 
 type Row = Record<string, unknown>;
 
@@ -107,18 +108,35 @@ export async function publicOrdersResponse(request: Request): Promise<Response |
       (o) => isPaid(o) && publicOrderNumber(o) === number,
     );
     if (!order) return json({ ok: true, found: false });
+    let live: Row = {};
+    if (order["awb"] || order["tracking_number"]) {
+      try {
+        live = await trackShipment(runtimeEnv(), String(order["awb"] || order["tracking_number"]));
+      } catch (error) {
+        console.warn("[orders/track] Shipmozo sync unavailable", error instanceof Error ? error.message : error);
+      }
+    }
+    const liveStatus = String(live["current_status"] || "").toLowerCase();
+    const liveOrderStatus = liveStatus.includes("delivered")
+      ? "delivered"
+      : liveStatus.includes("rto") || liveStatus.includes("return")
+        ? "rto"
+        : liveStatus.includes("picked") || liveStatus.includes("transit") || liveStatus.includes("out for delivery")
+          ? "shipped"
+          : String(order["order_status"] || "new");
     return json({
       ok: true,
       found: true,
       order: {
         orderNumber: publicOrderNumber(order),
-        order_status: order["order_status"] || "new",
+        order_status: liveOrderStatus,
         payment_status: order["payment_status"],
-        tracking_number: order["tracking_number"] || order["awb"] || null,
-        awb: order["awb"] || null,
-        courier: order["courier"] || null,
+        tracking_number: live["awb_number"] || order["tracking_number"] || order["awb"] || null,
+        awb: live["awb_number"] || order["awb"] || null,
+        courier: live["courier"] || order["courier"] || null,
         tracking_url: order["tracking_url"] || null,
         created_at: order["created_at"] || null,
+        live_tracking: live,
       },
     });
   } catch (error) {

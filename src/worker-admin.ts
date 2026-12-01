@@ -2,6 +2,7 @@ import { publicSupabaseFromEnv } from "./worker-catalog";
 import { runtimeEnv } from "./worker-env";
 import {
   acceptShipment,
+  cancelShipment,
   getShipmentLabel,
   scheduleShipmentPickup,
   trackShipment,
@@ -711,11 +712,18 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       }
     }
     if (action === "cancel" && method === "POST") {
-      const loaded = await rest(config, token, `orders?id=eq.${id}&select=order_status,order_items(*)`);
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=order_status,shipmozo_order_id,awb,order_items(*)`);
       const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
       if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
       if (["shipped", "in_transit", "out_for_delivery", "delivered", "rto"].includes(String(source.order_status))) {
         return json({ ok: false, error: "Shipped or delivered orders cannot be cancelled here" }, 400);
+      }
+      if (source.shipmozo_order_id && source.awb) {
+        try {
+          await cancelShipment(runtimeEnv(), String(source.shipmozo_order_id), String(source.awb));
+        } catch (error) {
+          return json({ ok: false, error: error instanceof Error ? error.message : "Could not cancel courier shipment" }, 502);
+        }
       }
       const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
         method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: "cancelled" }),

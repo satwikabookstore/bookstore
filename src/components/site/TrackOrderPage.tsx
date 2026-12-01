@@ -46,6 +46,10 @@ type Tracked = {
   awb: string | null;
   url: string | null;
   placedAt: string | null;
+  liveStatus: string | null;
+  expectedDelivery: string | null;
+  statusTime: string | null;
+  scans: Array<Record<string, unknown>>;
 };
 
 function readLast(): { number?: string; phone?: string } {
@@ -112,6 +116,10 @@ export function TrackOrderPage() {
               ? o.tracking_url
               : null,
           placedAt: o.created_at || null,
+          liveStatus: o.live_tracking?.current_status || null,
+          expectedDelivery: o.live_tracking?.expected_delivery_date || null,
+          statusTime: o.live_tracking?.status_time || null,
+          scans: Array.isArray(o.live_tracking?.scan_detail) ? o.live_tracking.scan_detail : [],
         });
       } else {
         setError("We couldn't load that order. Please try again.");
@@ -172,6 +180,15 @@ export function TrackOrderPage() {
   const cancelled = order?.status === "cancelled";
   const delivered = order?.status === "delivered";
   const activeStep = order ? (statusIndex[order.status] ?? 0) : 0;
+
+  useEffect(() => {
+    if (!order || phoneDigits.length < 10) return;
+    const timer = window.setInterval(() => {
+      void openOrder(order.orderNumber, phoneDigits);
+    }, 60_000);
+    return () => window.clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- poll the selected order once per minute
+  }, [order?.orderNumber, phoneDigits]);
 
   const copyAwb = async () => {
     if (!order?.awb) return;
@@ -380,6 +397,38 @@ export function TrackOrderPage() {
                       </div>
                     )}
                   </dl>
+                  {(order.liveStatus || order.expectedDelivery) && (
+                    <div className="space-y-1 border-t pt-3 text-sm">
+                      {order.liveStatus && (
+                        <p className="flex justify-between gap-4">
+                          <span className="text-muted-foreground">Live courier status</span>
+                          <span className="font-medium capitalize">{order.liveStatus}</span>
+                        </p>
+                      )}
+                      {order.expectedDelivery && (
+                        <p className="flex justify-between gap-4">
+                          <span className="text-muted-foreground">Expected delivery</span>
+                          <span className="font-medium">{order.expectedDelivery}</span>
+                        </p>
+                      )}
+                      {order.statusTime && <p className="text-xs text-muted-foreground">Updated {order.statusTime}</p>}
+                    </div>
+                  )}
+                  {order.scans.length > 0 && (
+                    <div className="space-y-2 border-t pt-3">
+                      <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Tracking journey</p>
+                      <ol className="space-y-2 border-l pl-4 text-xs">
+                        {order.scans.slice(0, 8).map((scan, index) => (
+                          <li key={`${index}-${String(scan.status || scan.activity || "scan")}`}>
+                            <p className="font-medium">{String(scan.status || scan.activity || scan.scan || "Shipment update")}</p>
+                            {(scan.location || scan.scan_date || scan.status_time) && (
+                              <p className="text-muted-foreground">{[scan.location, scan.scan_date || scan.status_time].filter(Boolean).map(String).join(" · ")}</p>
+                            )}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
                   {order.url && (
                     <a
                       href={order.url}

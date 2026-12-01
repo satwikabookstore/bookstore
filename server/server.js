@@ -26,6 +26,7 @@ import { hasSupabase } from "./supabase.js";
 import { listPublishedReviews, reviewStats } from "./reviewStore.js";
 import { evaluateCoupon } from "./coupons.js";
 import { listCategories } from "./categoryStore.js";
+import { trackShipmozo } from "./shipmozo.js";
 
 const rateHits = new Map();
 function rateLimit(ip, limit = 20, windowMs = 60_000) {
@@ -407,19 +408,36 @@ app.post("/api/orders/track", async (req, res) => {
     if (!order) {
       return res.json({ ok: false, found: false });
     }
-    const activities = [];
+    let live = {};
+    if (order.awb || order.tracking_number) {
+      try {
+        live = await trackShipmozo(order.awb || order.tracking_number);
+      } catch (error) {
+        logSafe("orders/track/shipmozo", error);
+      }
+    }
+    const liveStatus = String(live.current_status || "").toLowerCase();
+    const liveOrderStatus = liveStatus.includes("delivered")
+      ? "delivered"
+      : liveStatus.includes("rto") || liveStatus.includes("return")
+        ? "rto"
+        : liveStatus.includes("picked") || liveStatus.includes("transit") || liveStatus.includes("out for delivery")
+          ? "shipped"
+          : order.order_status;
+    const activities = Array.isArray(live.scan_detail) ? live.scan_detail : [];
     const etd = null;
     res.json({
       ok: true,
       found: true,
       order: {
         orderNumber: publicOrderNumber(order),
-        order_status: order.order_status,
+        order_status: liveOrderStatus,
         payment_status: order.payment_status,
-        tracking_number: order.tracking_number || order.awb,
-        awb: order.awb,
-        courier: order.courier,
+        tracking_number: live.awb_number || order.tracking_number || order.awb,
+        awb: live.awb_number || order.awb,
+        courier: live.courier || order.courier,
         tracking_url: order.tracking_url,
+        live_tracking: live,
         etd,
         activities,
         created_at: order.created_at,
