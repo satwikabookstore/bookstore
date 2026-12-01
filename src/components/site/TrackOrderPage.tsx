@@ -21,7 +21,10 @@ const steps = ["Order confirmed", "Packed", "Shipped", "Delivered"] as const;
 /** Admin statuses collapsed into what a customer cares about. */
 const statusIndex: Record<string, number> = {
   new: 0,
+  waiting_to_be_packed: 1,
   packed: 1,
+  waiting_to_be_picked: 1,
+  picked: 2,
   shipped: 2,
   in_transit: 2,
   out_for_delivery: 2,
@@ -46,6 +49,8 @@ type Tracked = {
   awb: string | null;
   url: string | null;
   placedAt: string | null;
+  courierOrderId: string | null;
+  referenceId: string | null;
   liveStatus: string | null;
   expectedDelivery: string | null;
   statusTime: string | null;
@@ -116,6 +121,8 @@ export function TrackOrderPage() {
               ? o.tracking_url
               : null,
           placedAt: o.created_at || null,
+          courierOrderId: o.live_tracking?.order_id || null,
+          referenceId: o.live_tracking?.reference_id || null,
           liveStatus: o.live_tracking?.current_status || null,
           expectedDelivery: o.live_tracking?.expected_delivery_date || null,
           statusTime: o.live_tracking?.status_time || null,
@@ -396,6 +403,18 @@ export function TrackOrderPage() {
                         </dd>
                       </div>
                     )}
+                    {order.courierOrderId && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted-foreground">Courier order ID</dt>
+                        <dd className="select-all break-all text-right font-mono text-xs font-medium">{order.courierOrderId}</dd>
+                      </div>
+                    )}
+                    {order.referenceId && order.referenceId !== order.courierOrderId && (
+                      <div className="flex justify-between gap-4">
+                        <dt className="text-muted-foreground">Reference ID</dt>
+                        <dd className="select-all break-all text-right font-mono text-xs font-medium">{order.referenceId}</dd>
+                      </div>
+                    )}
                   </dl>
                   {(order.liveStatus || order.expectedDelivery) && (
                     <div className="space-y-1 border-t pt-3 text-sm">
@@ -421,8 +440,8 @@ export function TrackOrderPage() {
                         {order.scans.slice(0, 8).map((scan, index) => (
                           <li key={`${index}-${String(scan.status || scan.activity || "scan")}`}>
                             <p className="font-medium">{String(scan.status || scan.activity || scan.scan || "Shipment update")}</p>
-                            {(scan.location || scan.scan_date || scan.status_time) && (
-                              <p className="text-muted-foreground">{[scan.location, scan.scan_date || scan.status_time].filter(Boolean).map(String).join(" · ")}</p>
+                            {(scan.location || scan.date_time || scan.scan_date || scan.status_time) && (
+                              <p className="text-muted-foreground">{[scan.location, scan.date_time || scan.scan_date || scan.status_time].filter(Boolean).map(String).join(" · ")}</p>
                             )}
                           </li>
                         ))}
