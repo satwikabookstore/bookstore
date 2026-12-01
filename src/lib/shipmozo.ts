@@ -25,7 +25,14 @@ async function request(env: unknown, path: string, init: RequestInit = {}) {
   headers.set("private-key", settings.privateKey);
   headers.set("Accept", "application/json");
   if (init.body && !headers.has("Content-Type")) headers.set("Content-Type", "application/json");
-  const response = await fetch(`${settings.base}${path}`, { ...init, headers });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12_000);
+  let response: Response;
+  try {
+    response = await fetch(`${settings.base}${path}`, { ...init, headers, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
   const text = await response.text();
   let data: Row = {};
   try { data = text ? (JSON.parse(text) as Row) : {}; } catch { data = { message: text }; }

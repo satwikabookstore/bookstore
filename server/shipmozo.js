@@ -13,7 +13,14 @@ async function request(path, init = {}) {
   const config = settings();
   if (!config.pickupPincode) throw Object.assign(new Error("SHIPMOZO_PICKUP_PINCODE is not configured"), { status: 503 });
   const headers = { Accept: "application/json", "Content-Type": "application/json", "public-key": config.publicKey, "private-key": config.privateKey, ...(init.headers || {}) };
-  const response = await fetch(`${config.base}${path}`, { ...init, headers });
+  const controller = new AbortController();
+  const timeout = setTimeout(() => controller.abort(), 12000);
+  let response;
+  try {
+    response = await fetch(`${config.base}${path}`, { ...init, headers, signal: controller.signal });
+  } finally {
+    clearTimeout(timeout);
+  }
   const text = await response.text();
   let data = {};
   try { data = text ? JSON.parse(text) : {}; } catch { data = { message: text }; }
