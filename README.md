@@ -116,4 +116,4 @@ node --test server/*.test.js
 - Verify an order pushes to Shipmozo after successful payment; retry from `/admin/orders` if needed.
 - Schedule `GET /api/shipping/sync` with `x-shipping-sync-secret: <SHIPMOZO_SYNC_SECRET>` every few minutes to import picked, shipped, and delivered statuses.
 - Verify category creation, book creation, cart, checkout, and order tracking in production.
-- ok
+  
