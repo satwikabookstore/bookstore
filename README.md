@@ -105,7 +105,7 @@ npm run build
 node --test server/*.test.js
 ```
 
-## Production checklist
+### Production checklist
 
 - Apply migrations `007`, `008`, and `009` before deploying the new UI.
 - Confirm `/api/products` returns books and `/api/categories` returns active categories.
