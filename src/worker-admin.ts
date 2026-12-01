@@ -701,7 +701,10 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
         if (!saved.ok) return json({ ok: false, error: errorMessage(saved.data, "Could not save shipment") }, 400);
         return json({ ok: true, order: Array.isArray(saved.data) ? hydrateOrder(saved.data[0] as OrderRow) : null });
       } catch (error) {
-        return json({ ok: false, error: error instanceof Error ? error.message : "Could not create shipment" }, 502);
+        const message = error instanceof Error ? error.message : "Could not create shipment";
+        const status = /not configured/i.test(message) ? 503 : /no serviceable/i.test(message) ? 400 : 502;
+        console.error("[admin/orders/accept]", message);
+        return json({ ok: false, error: message }, status);
       }
     }
     if (action === "cancel" && method === "POST") {

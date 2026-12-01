@@ -12,8 +12,10 @@ async function adminFetch(path: string, init: RequestInit = {}) {
       ...(init.headers || {}),
     },
   });
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  const text = await res.text();
+  let data: Record<string, unknown> = {};
+  try { data = text ? JSON.parse(text) as Record<string, unknown> : {}; } catch { data = { error: text }; }
+  if (!res.ok) throw new Error(String(data.error || data.message || `Request failed (${res.status})`));
   return data;
 }
 

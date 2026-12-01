@@ -328,6 +328,7 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
     const updated = await updateOrderAdmin(req.params.id, { ...shipment, accepted_at: new Date().toISOString() });
     return res.json({ ok: true, order: updated });
   } catch (err) {
+    console.error("[admin/orders/accept]", err.message || err);
     return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not accept order" });
   }
 });
