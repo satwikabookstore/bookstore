@@ -2,7 +2,7 @@
 
 A full-stack book e-commerce application for Satwika Book Store. Customers can search and filter the catalog by category, save books to a wishlist, manage a cart, check out, track orders, and access an account. Store administrators can manage categories, books, orders, reviews, coupons, and store settings.
 
-## Highlights
+## Highlights Ok
 
 - Dynamic **All books** and category views backed by the API/database
 - Search by title, author, publisher, ISBN, or language
