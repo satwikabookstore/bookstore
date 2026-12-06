@@ -4,6 +4,7 @@ import {
   acceptShipment,
   cancelShipment,
   getShipmentLabel,
+  quoteShipment,
   scheduleShipmentPickup,
   trackShipment,
   type ShipmozoOrder,
@@ -769,7 +770,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     });
   }
 
-  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|pack|schedule|label|track|cancel|ship|cod-remit|refund-advance))?$/);
+  const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|couriers|pack|schedule|label|track|cancel|ship|cod-remit|refund-advance))?$/);
   const orderId = orderAction?.[1];
   if (orderId && isUuid(orderId)) {
     const id = orderId;
@@ -844,7 +845,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       return json({ ok: true, order: order ? hydrateOrder(order as OrderRow) : null });
     }
     if (action === "accept" && method === "POST") {
-      const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*,products(weight_grams,length,breadth,height))`);
       const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
       if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
       if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) {
@@ -868,6 +869,14 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
         console.error("[admin/orders/accept]", message);
         return json({ ok: false, error: message }, status);
       }
+    }
+    if (action === "couriers" && method === "GET") {
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*,products(weight_grams,length,breadth,height))`);
+      const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
+      if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
+      if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) return json({ ok: false, error: "Payment must be confirmed before calculating courier rates" }, 400);
+      try { return json({ ok: true, ...(await quoteShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder)) }); }
+      catch (error) { return json({ ok: false, error: error instanceof Error ? error.message : "Could not calculate courier rates" }, 502); }
     }
     if (action === "cancel" && method === "POST") {
       const loaded = await rest(config, token, `orders?id=eq.${id}&select=order_status,shipmozo_order_id,awb,order_items(*)`);

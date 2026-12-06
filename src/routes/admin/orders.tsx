@@ -13,6 +13,7 @@ import {
   scheduleAdminPickup,
   syncAdminCourierStatus,
   fetchAdminOrders,
+  fetchAdminCourierQuote,
   bulkAdminOrders,
   refundCodAdvance,
   remitCodOrder,
@@ -67,12 +68,24 @@ type OrderRow = {
     name_snapshot: string;
     price_paise_snapshot: number;
     quantity: number;
+    weight_grams?: number;
+    length?: number;
+    breadth?: number;
+    height?: number;
+    products?: { weight_grams?: number; length?: number; breadth?: number; height?: number };
   }>;
   items?: Array<{
     name_snapshot: string;
     price_paise_snapshot: number;
     quantity: number;
   }>;
+};
+
+type CourierQuote = {
+  pickup_pincode: string;
+  delivery_pincode: string;
+  dimensions: { weight_grams: number; length: number; width: number; height: number };
+  couriers: Array<{ courier_id: number; courier_name: string; cost: number; [key: string]: unknown }>;
 };
 
 type TrackingSnapshot = {
@@ -171,6 +184,8 @@ function AdminOrders() {
   const [labelPreview, setLabelPreview] = useState("");
   const [labelLoading, setLabelLoading] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
+  const [courierQuoteLoading, setCourierQuoteLoading] = useState(false);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -303,6 +318,7 @@ function AdminOrders() {
   const rowAction = async (order: OrderRow, action: string) => {
     if (action === "view" || action === "manual") {
       setSelected(order);
+      setCourierQuote(null);
       setTracking(null);
       setPickupDate(order.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
       return;
@@ -312,6 +328,15 @@ function AdminOrders() {
       await applyAction(cancelAdminOrder(order.id), "Order cancelled");
     }
   };
+
+  useEffect(() => {
+    if (!selected || selected.order_status !== "pending" && selected.order_status !== "new" || UNPAID_STATUSES.includes(selected.payment_status)) return;
+    setCourierQuoteLoading(true);
+    void fetchAdminCourierQuote(selected.id)
+      .then((data) => setCourierQuote(data as CourierQuote))
+      .catch((error) => toast.error(error instanceof Error ? error.message : "Could not calculate courier rates"))
+      .finally(() => setCourierQuoteLoading(false));
+  }, [selected?.id, selected?.order_status, selected?.payment_status]);
 
   const lineItems = (o: OrderRow) => o.order_items || o.items || [];
 
@@ -424,6 +449,7 @@ function AdminOrders() {
                 className="cursor-pointer border-b last:border-0 hover:bg-accent/40"
                 onClick={() => {
                   setSelected(o);
+                  setCourierQuote(null);
                   setTracking(null);
                   setPickupDate(o.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
                 }}
@@ -598,6 +624,18 @@ function AdminOrders() {
                       <span className="inline-block size-3 animate-spin rounded-full border-2 border-amber-800 border-t-transparent" />
                       Assigning the lowest-cost available courier…
                     </p>
+                  )}
+                  {workflowTabOf(selected) === "pending" && !UNPAID_STATUSES.includes(selected.payment_status) && (
+                    <div className="space-y-3 border bg-white p-3">
+                      <div>
+                        <p className="text-xs font-bold uppercase tracking-wider">Courier availability</p>
+                        <p className="mt-1 text-xs text-muted-foreground">Rates calculated for pickup {courierQuote?.pickup_pincode || "—"} → delivery {courierQuote?.delivery_pincode || selected.address?.postal || "—"}.</p>
+                      </div>
+                      {courierQuoteLoading ? <p className="text-xs text-muted-foreground">Checking all couriers and package dimensions…</p> : courierQuote ? <>
+                        <p className="text-xs text-muted-foreground">Package: {courierQuote.dimensions.weight_grams} g · {courierQuote.dimensions.length} × {courierQuote.dimensions.width} × {courierQuote.dimensions.height} cm (all books and quantities)</p>
+                        {courierQuote.couriers.length === 0 ? <p className="text-xs text-red-700">No courier is serviceable for this route and package size.</p> : <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Courier</th><th className="py-2">Estimated cost</th><th className="py-2">Service</th></tr></thead><tbody>{courierQuote.couriers.map((courier) => <tr key={courier.courier_id} className="border-b last:border-0"><td className="py-2 font-semibold">{courier.courier_name}</td><td className="py-2">{Number.isFinite(courier.cost) ? `₹${Number(courier.cost).toFixed(2)}` : "Unavailable"}</td><td className="py-2 text-emerald-700">Available</td></tr>)}</tbody></table></div>}
+                      </> : null}
+                    </div>
                   )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     {workflowTabOf(selected) === "pending" && !UNPAID_STATUSES.includes(selected.payment_status) && (

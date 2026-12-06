@@ -19,7 +19,7 @@ import {
 import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
 import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
-import { acceptShipmozo, cancelShipmozo, labelShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
+import { acceptShipmozo, cancelShipmozo, labelShipmozo, quoteShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
 import { adjustInventory, listInventory, listMovements } from "./inventoryStore.js";
 import { shippingWorkspace } from "./shippingStore.js";
 import { financeOverview, recordFinanceTransaction, recordSettlement } from "./financeStore.js";
@@ -407,6 +407,19 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
   } catch (err) {
     console.error("[admin/orders/accept]", err.message || err);
     return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not accept order" });
+  }
+});
+
+adminRouter.get("/orders/:id/couriers", async (req, res) => {
+  try {
+    const order = await getOrder(req.params.id);
+    if (!order) return res.status(404).json({ ok: false, error: "Order not found" });
+    if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(order.payment_status)) {
+      return res.status(400).json({ ok: false, error: "Payment must be confirmed before calculating courier rates" });
+    }
+    return res.json({ ok: true, ...(await quoteShipmozo(order)) });
+  } catch (err) {
+    return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not calculate courier rates" });
   }
 });
 

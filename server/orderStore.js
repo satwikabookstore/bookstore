@@ -855,7 +855,7 @@ export async function listOrdersPage({ status, workflow, paymentStatus, paymentG
 export async function getOrder(id) {
   if (hasSupabase()) {
     const sb = getServiceClient();
-    const { data, error } = await sb.from("orders").select("*, order_items(*)").eq("id", id).maybeSingle();
+    const { data, error } = await sb.from("orders").select("*, order_items(*, products(weight_grams,length,breadth,height))").eq("id", id).maybeSingle();
     if (error) throw Object.assign(new Error(error.message), { status: 500 });
     return hydrateOrder(data);
   }

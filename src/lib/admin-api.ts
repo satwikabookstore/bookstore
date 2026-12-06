@@ -136,6 +136,7 @@ export function updateAdminOrder(id: string, body: Record<string, unknown>) {
 export function acceptAdminOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}/accept`, { method: "POST", body: "{}" });
 }
+export function fetchAdminCourierQuote(id: string) { return adminFetch(`/api/admin/orders/${id}/couriers`); }
 
 export function cancelAdminOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}/cancel`, { method: "POST", body: "{}" });

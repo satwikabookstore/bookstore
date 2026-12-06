@@ -62,6 +62,7 @@ function products(order: ShipmozoOrder) {
 function pushPayload(order: ShipmozoOrder, warehouseId: string) {
   const address = addressOf(order);
   const isCod = order.payment_mode === "cod_advance";
+  const dimensions = shipmentDimensions(order);
   return {
     order_id: publicOrderId(order), order_date: new Date().toISOString().slice(0, 10), order_type: "ESSENTIALS",
     consignee_name: String(order.customer_name || "").trim(), consignee_phone: phone(order.phone), consignee_email: String(order.email || "").trim(),
@@ -69,7 +70,7 @@ function pushPayload(order: ShipmozoOrder, warehouseId: string) {
     consignee_pin_code: pin(address.postal || address.pincode), consignee_city: String(address.city || "").trim(), consignee_state: String(address.state || "").trim(),
     product_detail: products(order), payment_type: isCod ? "COD" : "PREPAID",
     cod_amount: isCod ? String(Math.max(0, Math.round(Number(order.cod_amount_paise || order.total_paise || 0) / 100))) : "",
-    weight: Math.max(1, Math.round(Number(order.weight_grams || 200))), length: 10, width: 10, height: 5,
+    weight: dimensions.weight_grams, length: dimensions.length, width: dimensions.width, height: dimensions.height,
     warehouse_id: warehouseId, gst_ewaybill_number: "", gstin_number: "",
   };
 }
@@ -92,6 +93,34 @@ function courierCost(option: Row) {
   return Number.POSITIVE_INFINITY;
 }
 
+function shipmentDimensions(order: ShipmozoOrder) {
+  const items = order.order_items || [];
+  let weight = 0; let length = 0; let width = 0; let height = 0;
+  for (const item of items) {
+    const product = (item.products || item.product || {}) as Row;
+    const quantity = Math.max(1, Number(item.quantity ?? item.qty) || 1);
+    weight += Math.max(1, Number(item.weight_grams ?? product.weight_grams) || 200) * quantity;
+    length = Math.max(length, Number(item.length ?? product.length) || 10);
+    width = Math.max(width, Number(item.breadth ?? item.width ?? product.breadth) || 10);
+    height += Math.max(0.1, Number(item.height ?? product.height) || 5) * quantity;
+  }
+  return { weight_grams: Math.max(50, Math.round(weight || Number(order.weight_grams) || 200)), length: Math.max(1, Math.ceil(length || 10)), width: Math.max(1, Math.ceil(width || 10)), height: Math.max(1, Math.ceil(height || 5)) };
+}
+
+function ratePayload(order: ShipmozoOrder, id: string, pickupPincode: string) {
+  const address = addressOf(order); const dimensions = shipmentDimensions(order);
+  return { order_id: id, pickup_pincode: pin(pickupPincode), delivery_pincode: pin(address.postal || address.pincode), payment_type: order.payment_mode === "cod_advance" ? "COD" : "PREPAID", shipment_type: "FORWARD", order_amount: Math.round(Number(order.total_paise || 0) / 100), type_of_package: "SPS", rov_type: "ROV_OWNER", cod_amount: order.payment_mode === "cod_advance" ? String(Math.round(Number(order.cod_amount_paise || 0) / 100)) : "", weight: dimensions.weight_grams, dimensions: [{ no_of_box: "1", length: String(dimensions.length), width: String(dimensions.width), height: String(dimensions.height) }] };
+}
+
+export async function quoteShipment(env: unknown, order: ShipmozoOrder) {
+  const settings = config(env); if (!settings?.pickupPincode) throw new Error("SHIPMOZO_PICKUP_PINCODE is not configured");
+  const delivery = pin(addressOf(order).postal || addressOf(order).pincode); if (!delivery) throw new Error("Delivery pincode is missing or invalid");
+  const dimensions = shipmentDimensions(order);
+  const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, publicOrderId(order), settings.pickupPincode)) });
+  const couriers = optionsFrom(rate.data).filter((option) => courierId(option) > 0 && option.available !== false && option.serviceable !== false).map((option) => ({ ...option, courier_id: courierId(option), courier_name: String(option.courier_company || option.courier_company_service || option.courier || option.name || `Courier ${courierId(option)}`), cost: courierCost(option), available: true })).sort((a, b) => a.cost - b.cost);
+  return { pickup_pincode: settings.pickupPincode, delivery_pincode: String(delivery), dimensions, couriers };
+}
+
 /** Push an accepted order, choose the cheapest available courier, and assign it. */
 export async function acceptShipment(env: unknown, order: ShipmozoOrder) {
   const settings = config(env);
@@ -103,11 +132,7 @@ export async function acceptShipment(env: unknown, order: ShipmozoOrder) {
   let selected: Row | null = null;
   try {
       const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify({
-        order_id: shipmozoOrderId, pickup_pincode: pin(settings.pickupPincode), delivery_pincode: pin(addressOf(order).postal),
-        payment_type: order.payment_mode === "cod_advance" ? "COD" : "PREPAID", shipment_type: "FORWARD",
-        order_amount: Math.round(Number(order.total_paise || 0) / 100), type_of_package: "SPS", rov_type: "ROV_OWNER",
-        cod_amount: order.payment_mode === "cod_advance" ? String(Math.round(Number(order.cod_amount_paise || 0) / 100)) : "",
-        weight: Math.max(1, Math.round(Number(order.weight_grams || 200))), dimensions: [{ no_of_box: "1", length: "10", width: "10", height: "5" }],
+        ...ratePayload(order, shipmozoOrderId, settings.pickupPincode),
       }) });
       const options = optionsFrom(rate.data).filter((option) => courierId(option) > 0 && option.available !== false && option.serviceable !== false);
       selected = options.sort((a, b) => courierCost(a) - courierCost(b))[0] || null;
