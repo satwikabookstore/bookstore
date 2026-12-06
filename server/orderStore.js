@@ -177,6 +177,8 @@ export async function createCheckoutOrder({ customer, address, totals, payment_m
     product_id: i.productId,
     name_snapshot: i.name,
     price_paise_snapshot: i.price_paise,
+    purchase_cost_snapshot_paise: i.purchase_cost_paise == null ? null : Math.max(0, Math.round(Number(i.purchase_cost_paise))),
+    financial_snapshot_at: new Date().toISOString(),
     quantity: i.qty,
   }));
 
@@ -516,12 +518,12 @@ export async function findByRazorpayOrderId(razorpayOrderId) {
 
 const ADVANCE_SETTLED = new Set(["advance_paid", "cod_collected_pending_remittance", "cod_remitted"]);
 
-async function reduceOnce(items) {
+async function reduceOnce(items, orderId = null) {
   await reduceStock(
     (items || []).map((i) => ({
       productId: i.product_id || i.productId,
       qty: i.quantity || i.qty,
-    })),
+    })), orderId,
   );
 }
 
@@ -594,7 +596,7 @@ async function markAdvancePaid(order, razorpayPaymentId) {
       }
       throw Object.assign(new Error("This advance payment is no longer open"), { status: 409 });
     }
-    await reduceOnce(items);
+  await reduceOnce(items, order.id);
     return { order: hydrateOrder(data), alreadyPaid: false, missing: false };
   }
 
@@ -609,7 +611,7 @@ async function markAdvancePaid(order, razorpayPaymentId) {
   }
   local[idx] = { ...local[idx], ...patch, updated_at: new Date().toISOString() };
   writeLocal(local);
-  await reduceOnce(local[idx].items || []);
+  await reduceOnce(local[idx].items || [], local[idx].id);
   return { order: local[idx], alreadyPaid: false, missing: false };
 }
 
@@ -656,7 +658,7 @@ export async function markOrderPaidIdempotent({ razorpayOrderId, razorpayPayment
       return { order: again, alreadyPaid: true, missing: false };
     }
 
-    await reduceOnce(items);
+    await reduceOnce(items, order.id);
     return { order: data, alreadyPaid: false, missing: false };
   }
 
@@ -673,7 +675,7 @@ export async function markOrderPaidIdempotent({ razorpayOrderId, razorpayPayment
     updated_at: new Date().toISOString(),
   };
   writeLocal(local);
-  await reduceOnce(local[idx].items || []);
+  await reduceOnce(local[idx].items || [], local[idx].id);
   return { order: local[idx], alreadyPaid: false, missing: false };
 }
 
@@ -780,7 +782,10 @@ export async function listOrders({ status, paymentStatus, q, from, to } = {}) {
           o.customer_name?.toLowerCase().includes(s) ||
           o.phone?.includes(s) ||
           o.email?.toLowerCase().includes(s) ||
-          o.razorpay_order_id?.toLowerCase().includes(s),
+          o.razorpay_order_id?.toLowerCase().includes(s) ||
+          o.awb?.toLowerCase().includes(s) ||
+          o.tracking_number?.toLowerCase().includes(s) ||
+          o.courier?.toLowerCase().includes(s),
       );
     }
     return rows.map(hydrateOrder);
@@ -799,10 +804,52 @@ export async function listOrders({ status, paymentStatus, q, from, to } = {}) {
         o.customer_name?.toLowerCase().includes(s) ||
         o.phone?.includes(s) ||
         o.email?.toLowerCase().includes(s) ||
-        o.razorpay_order_id?.toLowerCase().includes(s),
+        o.razorpay_order_id?.toLowerCase().includes(s) ||
+        o.awb?.toLowerCase().includes(s) ||
+        o.tracking_number?.toLowerCase().includes(s) ||
+        o.courier?.toLowerCase().includes(s),
     );
   }
   return rows.sort((a, b) => String(b.created_at).localeCompare(String(a.created_at))).map(hydrateOrder);
+}
+
+/** Server-side order listing for admin tables. The legacy listOrders contract remains unchanged. */
+export async function listOrdersPage({ status, workflow, paymentStatus, paymentGroup, paymentMode, shipmentStatus, courier, q, from, to, sort = "created_at", direction = "desc", page = 1, pageSize = 25 } = {}) {
+  const currentPage = Math.max(1, Number(page) || 1);
+  const size = Math.min(100, Math.max(1, Number(pageSize) || 25));
+  const allowedSort = new Set(["created_at", "total_paise", "order_status", "payment_status", "customer_name"]);
+  const sortColumn = allowedSort.has(String(sort)) ? String(sort) : "created_at";
+  const ascending = String(direction).toLowerCase() === "asc";
+  if (hasSupabase()) {
+    const sb = getServiceClient();
+    let query = sb.from("orders").select("*, order_items(*)", { count: "exact" }).order(sortColumn, { ascending });
+    if (status) query = query.eq("order_status", String(status));
+    if (workflow === "pending") query = query.in("order_status", ["new", "pending"]);
+    if (workflow === "waiting_to_be_packed") query = query.eq("order_status", "waiting_to_be_packed");
+    if (workflow === "waiting_to_be_picked") query = query.in("order_status", ["packed", "waiting_to_be_picked", "picked"]);
+    if (workflow === "shipped") query = query.in("order_status", ["shipped", "in_transit", "out_for_delivery"]);
+    if (workflow === "delivered") query = query.eq("order_status", "delivered");
+    if (workflow === "exceptions") query = query.in("order_status", ["rto", "cancelled"]);
+    if (paymentStatus) query = query.eq("payment_status", String(paymentStatus));
+    if (paymentGroup === "paid") query = query.in("payment_status", ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"]);
+    if (paymentGroup === "prospects") query = query.in("payment_status", ["pending", "advance_pending", "failed", "expired"]);
+    if (paymentMode) query = query.eq("payment_mode", String(paymentMode));
+    if (shipmentStatus) query = query.eq("order_status", String(shipmentStatus));
+    if (courier) query = query.ilike("courier", `%${String(courier).replace(/[%_,]/g, "")}%%`);
+    if (from) query = query.gte("created_at", from);
+    if (to) query = query.lte("created_at", to);
+    if (q) {
+      const safe = String(q).replace(/[^a-zA-Z0-9 @._+-]/g, "").slice(0, 80);
+      if (safe) query = query.or(`id.ilike.%${safe}%,customer_name.ilike.%${safe}%,email.ilike.%${safe}%,phone.ilike.%${safe}%,awb.ilike.%${safe}%,tracking_number.ilike.%${safe}%,courier.ilike.%${safe}%`);
+    }
+    const { data, error, count } = await query.range((currentPage - 1) * size, currentPage * size - 1);
+    if (error) throw Object.assign(new Error(error.message), { status: 500 });
+    return { orders: (data || []).map(hydrateOrder), total: count || 0, page: currentPage, page_size: size };
+  }
+  const rows = await listOrders({ status, paymentStatus, q, from, to });
+  const filtered = rows.filter((row) => (!paymentMode || row.payment_mode === paymentMode) && (!shipmentStatus || row.order_status === shipmentStatus) && (!courier || String(row.courier || "").toLowerCase().includes(String(courier).toLowerCase())));
+  filtered.sort((a, b) => { const left = String(a[sortColumn] ?? ""); const right = String(b[sortColumn] ?? ""); const result = left.localeCompare(right, undefined, { numeric: true }); return ascending ? result : -result; });
+  return { orders: filtered.slice((currentPage - 1) * size, currentPage * size), total: filtered.length, page: currentPage, page_size: size };
 }
 
 export async function getOrder(id) {
@@ -937,6 +984,11 @@ export async function updateOrderAdmin(id, patch) {
 
 export async function dashboardStats() {
   const orders = await listOrders();
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const isToday = (order) => {
+    const value = String(order.created_at || "");
+    return Boolean(value) && !Number.isNaN(Date.parse(value)) && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(value)) === today;
+  };
   const paid = orders.filter((o) => o.payment_status === "paid");
   const pending = orders.filter((o) => o.payment_status === "pending" || o.payment_status === "advance_pending");
   const revenue = paid.reduce((s, o) => s + (Number(o.total_paise) || 0), 0);
@@ -953,6 +1005,8 @@ export async function dashboardStats() {
   );
   const codRemittance = orders.filter((o) => o.payment_status === "cod_collected_pending_remittance");
   return {
+    todayOrders: orders.filter(isToday).length,
+    todayRevenuePaise: orders.filter((o) => isToday(o) && o.payment_status === "paid").reduce((s, o) => s + (Number(o.total_paise) || 0), 0),
     totalOrders: orders.length,
     paidOrders: paid.length,
     pendingOrders: pending.length,
@@ -961,5 +1015,14 @@ export async function dashboardStats() {
     codToCollectCount: codToCollect.length,
     codRemittancePendingPaise: codRemittance.reduce((s, o) => s + (Number(o.balance_due_paise) || 0), 0),
     codRemittancePendingCount: codRemittance.length,
+    ordersToPack: paid.filter((o) => o.order_status === "waiting_to_be_packed").length,
+    awaitingPickup: paid.filter((o) => ["packed", "waiting_to_be_picked", "picked"].includes(o.order_status)).length,
+    inTransit: paid.filter((o) => ["shipped", "in_transit", "out_for_delivery"].includes(o.order_status)).length,
+    deliveredOrders: paid.filter((o) => o.order_status === "delivered").length,
+    cancelledOrders: orders.filter((o) => o.order_status === "cancelled").length,
+    exceptionOrders: orders.filter((o) => ["rto", "cancelled"].includes(o.order_status)).length,
+    prepaidOrders: paid.filter((o) => o.payment_mode !== "cod_advance").length,
+    codOrders: orders.filter((o) => o.payment_mode === "cod_advance").length,
+    averageOrderValuePaise: paid.length ? Math.round(revenue / paid.length) : 0,
   };
 }

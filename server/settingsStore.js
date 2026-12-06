@@ -15,6 +15,16 @@ export const SETTING_DEFAULTS = {
   cod_terms: DEFAULT_COD_TERMS,
   cod_refund_before_ship: true,
   cod_refund_on_rto: false,
+  store_name: "Satwika Book Store",
+  business_contact: "",
+  business_address: "",
+  business_timezone: "Asia/Kolkata",
+  business_currency: "INR",
+  default_low_stock_threshold: 5,
+  abandoned_checkout_after_minutes: 60,
+  notification_low_stock_enabled: true,
+  notification_order_enabled: true,
+  packaging_expense_paise: 0,
 };
 
 const PUBLIC_KEYS = ["cod_enabled", "cod_advance_paise"];
@@ -32,6 +42,7 @@ function asIntOrNull(value) {
   if (!Number.isFinite(n)) return null;
   return Math.round(n);
 }
+function asText(value, fallback, max = 300) { return String(value ?? fallback).trim().slice(0, max); }
 
 export function normalizeSettings(raw = {}) {
   const max = asIntOrNull(raw.cod_max_order_paise);
@@ -45,6 +56,16 @@ export function normalizeSettings(raw = {}) {
     cod_terms: String(raw.cod_terms || SETTING_DEFAULTS.cod_terms).trim().slice(0, 300) || SETTING_DEFAULTS.cod_terms,
     cod_refund_before_ship: asBool(raw.cod_refund_before_ship, true),
     cod_refund_on_rto: asBool(raw.cod_refund_on_rto, false),
+    store_name: asText(raw.store_name, SETTING_DEFAULTS.store_name, 120),
+    business_contact: asText(raw.business_contact, "", 120),
+    business_address: asText(raw.business_address, "", 500),
+    business_timezone: asText(raw.business_timezone, SETTING_DEFAULTS.business_timezone, 80),
+    business_currency: asText(raw.business_currency, SETTING_DEFAULTS.business_currency, 10),
+    default_low_stock_threshold: Math.max(0, asIntOrNull(raw.default_low_stock_threshold) ?? SETTING_DEFAULTS.default_low_stock_threshold),
+    abandoned_checkout_after_minutes: Math.max(5, asIntOrNull(raw.abandoned_checkout_after_minutes) ?? SETTING_DEFAULTS.abandoned_checkout_after_minutes),
+    notification_low_stock_enabled: asBool(raw.notification_low_stock_enabled, true),
+    notification_order_enabled: asBool(raw.notification_order_enabled, true),
+    packaging_expense_paise: Math.max(0, asIntOrNull(raw.packaging_expense_paise) ?? 0),
   };
 }
 

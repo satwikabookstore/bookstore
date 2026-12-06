@@ -8,7 +8,7 @@ import {
   updateProduct,
 } from "./productStore.js";
 import { markCodRemitted, refundCodAdvance } from "./codActions.js";
-import { dashboardStats, getOrder, listOrders, updateOrderAdmin } from "./orderStore.js";
+import { dashboardStats, getOrder, listOrders, listOrdersPage, updateOrderAdmin } from "./orderStore.js";
 import { getSettings, updateSettings } from "./settingsStore.js";
 import {
   createReview,
@@ -20,6 +20,16 @@ import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
 import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
 import { acceptShipmozo, cancelShipmozo, labelShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
+import { adjustInventory, listInventory, listMovements } from "./inventoryStore.js";
+import { shippingWorkspace } from "./shippingStore.js";
+import { financeOverview, recordFinanceTransaction, recordSettlement } from "./financeStore.js";
+import { cancelWithHistory, createException, createReturn, inspectReturn, listExceptions, listReturns, resolveException, returnsOverview, updateReturn } from "./returnsStore.js";
+import { recordRefund } from "./refundStore.js";
+import { addCustomerNote, customerOverview, getCustomer, listCustomers } from "./customerStore.js";
+import { createCampaign, listCampaigns, marketingOverview, updateCampaign } from "./marketingStore.js";
+import { buildReports, reportCsv } from "./reportStore.js";
+import { integrationStatus, listActivityLogs, listIntegrationLogs, listNotifications, markNotificationRead, recordActivity } from "./adminOperationsStore.js";
+import { processBulkOrders } from "./bulkOrderStore.js";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -39,6 +49,24 @@ adminRouter.get("/me", (req, res) => {
   res.json({ ok: true, admin: req.admin });
 });
 
+adminRouter.get("/notifications", async (req, res) => { try { res.json({ ok: true, ...(await listNotifications(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message, migration_required: err.migration_required }); } });
+adminRouter.post("/notifications/read-all", async (_req, res) => { try { res.json({ ok: true, ...(await markNotificationRead(null, true)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/notifications/:id/read", async (req, res) => { try { res.json({ ok: true, ...(await markNotificationRead(req.params.id)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/activity-logs", async (req, res) => { try { res.json({ ok: true, ...(await listActivityLogs(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message, migration_required: err.migration_required }); } });
+adminRouter.get("/integration-status", async (_req, res) => { try { res.json({ ok: true, ...(await integrationStatus()) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/integration-logs", async (req, res) => { try { res.json({ ok: true, ...(await listIntegrationLogs(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message, migration_required: err.migration_required }); } });
+adminRouter.get("/search", async (req, res) => {
+  try {
+    const term = String(req.query.q || "").trim().slice(0, 80);
+    if (term.length < 2) return res.json({ ok: true, results: [] });
+    const [orderData, productData] = await Promise.all([listOrders({ search: term, page: "1", limit: "8" }), listProducts({ includeInactive: true })]);
+    const needle = term.toLowerCase();
+    const products = (productData || []).filter((p) => [p.name, p.sku, p.isbn].some((v) => String(v || "").toLowerCase().includes(needle))).slice(0, 8);
+    const orders = (Array.isArray(orderData) ? orderData : orderData?.orders || []).slice(0, 8);
+    res.json({ ok: true, results: [...orders.map((o) => ({ type: "order", id: o.id, label: o.order_number || o.id, meta: `${o.customer_name || "Customer"} · ${o.order_status || ""}`, link: "/admin/orders" })), ...products.map((p) => ({ type: "product", id: p.id, label: p.name, meta: p.sku || p.isbn || "Book", link: "/admin/products" }))] });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); }
+});
+
 adminRouter.get("/settings", async (_req, res) => {
   try {
     const settings = await getSettings();
@@ -50,7 +78,9 @@ adminRouter.get("/settings", async (_req, res) => {
 
 adminRouter.put("/settings", async (req, res) => {
   try {
+    const before = await getSettings();
     const settings = await updateSettings(req.body ?? {});
+    await recordActivity({ admin_user_id: req.admin?.id || null, action: "settings.updated", entity_type: "store_settings", previous_value: before, updated_value: settings });
     res.json({ ok: true, settings });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, error: err.message });
@@ -66,6 +96,31 @@ adminRouter.get("/stats", async (_req, res) => {
     res.status(err.status || 500).json({ ok: false, error: err.message });
   }
 });
+
+adminRouter.get("/shipments", async (req, res) => { try { res.json({ ok: true, ...(await shippingWorkspace(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/finance", async (req, res) => { try { res.json({ ok: true, ...(await financeOverview(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/finance/transactions", async (req, res) => { try { res.json({ ok: true, ...(await recordFinanceTransaction(req.body || {}, req.admin?.id || null)) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.post("/finance/settlements", async (req, res) => { try { res.status(201).json({ ok: true, settlement: await recordSettlement(req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.get("/returns", async (req, res) => { try { res.json({ ok: true, returns: await listReturns(req.query) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/returns/overview", async (_req, res) => { try { res.json({ ok: true, ...(await returnsOverview()) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/returns", async (req, res) => { try { res.status(201).json({ ok: true, ...(await createReturn(req.body || {}, req.admin?.id || null)) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.patch("/returns/:id", async (req, res) => { try { res.json({ ok: true, return: await updateReturn(req.params.id, req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.post("/returns/:id/inspect", async (req, res) => { try { res.json({ ok: true, result: await inspectReturn(req.params.id, req.body?.items || [], req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.get("/exceptions", async (req, res) => { try { res.json({ ok: true, exceptions: await listExceptions(req.query) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/exceptions", async (req, res) => { try { res.status(201).json({ ok: true, ...(await createException(req.body || {}, req.admin?.id || null)) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.patch("/exceptions/:id", async (req, res) => { try { res.json({ ok: true, exception: await resolveException(req.params.id, req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.post("/orders/:id/cancel-with-history", async (req, res) => { try { res.json({ ok: true, ...(await cancelWithHistory(req.params.id, req.body?.reason, req.admin?.id || null)) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.post("/refunds", async (req, res) => { try { res.status(201).json({ ok: true, ...(await recordRefund(req.body || {}, req.admin?.id || null)) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.get("/customers", async (req, res) => { try { res.json({ ok: true, ...(await listCustomers(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/customers/overview", async (_req, res) => { try { res.json({ ok: true, ...(await customerOverview()) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/customers/:key", async (req, res) => { try { res.json({ ok: true, ...(await getCustomer(req.params.key)) }); } catch (err) { res.status(err.status || 404).json({ ok: false, error: err.message }); } });
+adminRouter.post("/customers/:key/notes", async (req, res) => { try { res.status(201).json({ ok: true, note: await addCustomerNote(req.params.key, req.body?.note, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.get("/marketing/overview", async (_req, res) => { try { res.json({ ok: true, ...(await marketingOverview()) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/campaigns", async (_req, res) => { try { res.json({ ok: true, campaigns: await listCampaigns() }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/campaigns", async (req, res) => { try { res.status(201).json({ ok: true, campaign: await createCampaign(req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.patch("/campaigns/:id", async (req, res) => { try { res.json({ ok: true, campaign: await updateCampaign(req.params.id, req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
+adminRouter.get("/reports", async (req, res) => { try { res.json({ ok: true, ...(await buildReports(req.query)) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/reports/export.csv", async (req, res) => { try { const report = await buildReports(req.query); res.type("text/csv; charset=utf-8").set("Content-Disposition", "attachment; filename=reports.csv").send(reportCsv(report)); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
 
 adminRouter.get("/coupons", async (_req, res) => {
   try {
@@ -93,6 +148,10 @@ adminRouter.get("/products", async (_req, res) => {
     res.status(err.status || 500).json({ ok: false, error: err.message });
   }
 });
+
+adminRouter.get("/inventory", async (_req, res) => { try { res.json({ ok: true, inventory: await listInventory() }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.get("/inventory/movements", async (req, res) => { try { res.json({ ok: true, movements: await listMovements(req.query.product_id) }); } catch (err) { res.status(err.status || 500).json({ ok: false, error: err.message }); } });
+adminRouter.post("/inventory/adjust", async (req, res) => { try { res.json({ ok: true, ...await adjustInventory(req.body || {}, req.admin?.id || null) }); } catch (err) { res.status(err.status || 400).json({ ok: false, error: err.message }); } });
 
 adminRouter.get("/categories", async (_req, res) => {
   try {
@@ -193,28 +252,42 @@ adminRouter.post("/products/upload", upload.single("file"), async (req, res) => 
 
 adminRouter.get("/orders", async (req, res) => {
   try {
-    const orders = await listOrders({
+    const paged = req.query.page || req.query.page_size || req.query.sort || req.query.payment_mode || req.query.shipment_status || req.query.courier;
+    const orders = paged ? await listOrdersPage({
+      status: req.query.status || undefined, workflow: req.query.workflow || undefined, paymentStatus: req.query.payment_status || undefined, paymentGroup: req.query.payment_group || undefined, paymentMode: req.query.payment_mode || undefined,
+      shipmentStatus: req.query.shipment_status || undefined, courier: req.query.courier || undefined, q: req.query.q || undefined,
+      from: req.query.from || undefined, to: req.query.to || undefined, page: req.query.page, pageSize: req.query.page_size, sort: req.query.sort, direction: req.query.direction,
+    }) : await listOrders({
       status: req.query.status || undefined,
       paymentStatus: req.query.payment_status || undefined,
       q: req.query.q || undefined,
       from: req.query.from || undefined,
       to: req.query.to || undefined,
     });
-    res.json({ ok: true, orders });
+    res.json({ ok: true, ...(Array.isArray(orders) ? { orders } : orders) });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, error: err.message });
   }
 });
 
+adminRouter.post("/orders/bulk", async (req, res) => {
+  try {
+    const result = await processBulkOrders({ orderIds: req.body?.order_ids, action: req.body?.action, pickup_date: req.body?.pickup_date, reason: req.body?.reason, operation_ref: req.body?.operation_ref, adminUserId: req.admin?.id || null });
+    res.json({ ok: true, ...result });
+  } catch (err) { res.status(err.status || 500).json({ ok: false, error: String(err.message || "Bulk operation failed").slice(0, 240) }); }
+});
+
 adminRouter.get("/orders/export.csv", async (req, res) => {
   try {
-    const orders = await listOrders({
+    let orders = await listOrders({
       status: req.query.status || undefined,
       paymentStatus: req.query.payment_status || undefined,
       q: req.query.q || undefined,
       from: req.query.from || undefined,
       to: req.query.to || undefined,
     });
+    const selectedIds = String(req.query.ids || "").split(",").map((id) => id.trim()).filter(Boolean);
+    if (selectedIds.length) { const allowed = new Set(selectedIds); orders = orders.filter((order) => allowed.has(String(order.id))); }
 
     const header = [
       "id",
@@ -329,6 +402,7 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
     }
     const shipment = await acceptShipmozo(order);
     const updated = await updateOrderAdmin(req.params.id, { ...shipment, accepted_at: new Date().toISOString() });
+    await recordActivity({ admin_user_id: req.admin?.id || null, action: "order.accepted", entity_type: "order", entity_id: req.params.id, updated_value: { courier: updated.courier || null, awb: updated.awb || null } });
     return res.json({ ok: true, order: updated });
   } catch (err) {
     console.error("[admin/orders/accept]", err.message || err);
@@ -346,8 +420,10 @@ adminRouter.post("/orders/:id/cancel", async (req, res) => {
     if (order.shipmozo_order_id && order.awb) {
       await cancelShipmozo(order.shipmozo_order_id, order.awb);
     }
-    const updated = await updateOrderAdmin(req.params.id, { order_status: "cancelled" });
-    return res.json({ ok: true, order: updated });
+    const result = await cancelWithHistory(req.params.id, req.body?.reason || "Admin cancellation", req.admin?.id || null);
+    const updated = await getOrder(req.params.id);
+    await recordActivity({ admin_user_id: req.admin?.id || null, action: "order.cancelled", entity_type: "order", entity_id: req.params.id, reason: req.body?.reason || "Admin cancellation" });
+    return res.json({ ok: true, order: updated, ...result });
   } catch (err) {
     return res.status(err.status || 400).json({ ok: false, error: err.message || "Could not cancel order" });
   }
@@ -418,7 +494,7 @@ adminRouter.post("/reviews", async (req, res) => {
 
 adminRouter.patch("/reviews/:id", async (req, res) => {
   try {
-    const review = await updateReview(req.params.id, req.body ?? {});
+    const review = await updateReview(req.params.id, req.body ?? {}, req.admin?.id || null);
     res.json({ ok: true, review });
   } catch (err) {
     res.status(err.status || 500).json({ ok: false, error: err.message });

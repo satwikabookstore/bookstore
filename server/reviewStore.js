@@ -150,7 +150,7 @@ export async function createReview(input) {
   return attachProduct(created);
 }
 
-export async function updateReview(id, patch) {
+export async function updateReview(id, patch, adminUserId = null) {
   const existing = (await listAllReviews()).find((r) => r.id === id);
   if (!existing) throw Object.assign(new Error("Review not found"), { status: 404 });
   const merged = validateReview({ ...existing, ...patch });
@@ -159,6 +159,9 @@ export async function updateReview(id, patch) {
     const sb = getServiceClient();
     const { data, error } = await sb.from("reviews").update(merged).eq("id", id).select("*").single();
     if (error) throw Object.assign(new Error(error.message), { status: 400 });
+    if (Object.prototype.hasOwnProperty.call(patch, "published")) {
+      await sb.from("review_moderation_history").insert({ review_id: id, from_published: existing.published, to_published: Boolean(merged.published), reason: String(patch.moderation_reason || ""), admin_user_id: adminUserId || null });
+    }
     return attachProduct(data);
   }
 

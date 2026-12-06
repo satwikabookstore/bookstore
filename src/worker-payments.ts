@@ -52,7 +52,7 @@ function orderNumber() {
   return `SN-${crypto.randomUUID().replace(/-/g, "").slice(0, 6).toUpperCase()}`;
 }
 
-type PricedLine = { productId: string | null; name: string; price_paise: number; qty: number };
+type PricedLine = { productId: string | null; name: string; price_paise: number; purchase_cost_paise: number | null; qty: number };
 
 async function priceCart(body: unknown, env: unknown) {
   const config = publicSupabaseFromEnv(env);
@@ -63,7 +63,7 @@ async function priceCart(body: unknown, env: unknown) {
   if (cart.length === 0) throw Object.assign(new Error("Your cart is empty"), { status: 400 });
 
   const response = await fetch(
-    `${config.url}/rest/v1/products?select=id,slug,name,price_paise&active=eq.true`,
+    `${config.url}/rest/v1/products?select=id,slug,name,price_paise,purchase_cost_paise&active=eq.true`,
     {
       headers: {
         apikey: config.key,
@@ -90,6 +90,7 @@ async function priceCart(body: unknown, env: unknown) {
       productId: typeof id === "string" ? id : null,
       name: String(product["name"] || slug),
       price_paise: price,
+      purchase_cost_paise: product["purchase_cost_paise"] == null ? null : Number(product["purchase_cost_paise"]),
       qty,
     });
   }
@@ -135,7 +136,6 @@ function customerFrom(body: unknown) {
 
 async function razorpayRequest(env: unknown, path: string, init?: RequestInit) {
   const bound = runtimeEnv();
-  console.log("Env Keys:", Object.keys(bound || {}));
   const keyId = publicKeyId(bound);
   const secret = keySecret(bound);
   if (!keyId || !secret) {
@@ -220,6 +220,8 @@ async function insertOrder(
           ...(item.productId ? { product_id: item.productId } : {}),
           name_snapshot: item.name,
           price_paise_snapshot: item.price_paise,
+          purchase_cost_snapshot_paise: item.purchase_cost_paise,
+          financial_snapshot_at: new Date().toISOString(),
           quantity: item.qty,
         })),
       ),

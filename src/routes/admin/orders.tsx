@@ -13,6 +13,7 @@ import {
   scheduleAdminPickup,
   syncAdminCourierStatus,
   fetchAdminOrders,
+  bulkAdminOrders,
   refundCodAdvance,
   remitCodOrder,
   updateAdminOrder,
@@ -172,6 +173,13 @@ function AdminOrders() {
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
+  const [page, setPage] = useState(1);
+  const [totalOrders, setTotalOrders] = useState(0);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [bulkAction, setBulkAction] = useState("");
+  const [bulkRunning, setBulkRunning] = useState(false);
+  const [bulkResult, setBulkResult] = useState<{ success: number; failed: number; skipped: number; results?: Array<{ order_id: string; status: string; reason?: string }> } | null>(null);
+  const pageSize = 25;
 
   const filters = useMemo(
     () => ({
@@ -179,19 +187,25 @@ function AdminOrders() {
       status: status || undefined,
       from: from ? new Date(from).toISOString() : undefined,
       to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
+      page: String(page), page_size: String(pageSize),
+      workflow: isProspects ? undefined : tab, payment_group: isProspects ? "prospects" : "paid",
     }),
-    [q, status, from, to],
+    [q, status, from, to, page, isProspects, tab],
   );
 
-  const paidOrders = orders.filter((o) => !UNPAID_STATUSES.includes(o.payment_status));
-  const prospectOrders = orders.filter((o) => UNPAID_STATUSES.includes(o.payment_status));
-  const visibleOrders = isProspects ? prospectOrders : paidOrders.filter((o) => workflowTabOf(o) === tab);
+  const filteredVisibleOrders = orders;
+  const pageCount = Math.max(1, Math.ceil(totalOrders / pageSize));
+  const visibleOrders = orders;
+  const pageIds = visibleOrders.map((order) => order.id);
+  const selectedOnPage = pageIds.filter((id) => selectedIds.has(id));
 
   const load = async () => {
     setLoading(true);
     try {
       const data = await fetchAdminOrders(filters);
       setOrders(data.orders || []);
+      setTotalOrders(Number(data.total || (data.orders || []).length));
+      setSelectedIds(new Set());
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to load orders");
     } finally {
@@ -201,8 +215,24 @@ function AdminOrders() {
 
   useEffect(() => {
     void load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  }, [isProspects, tab, page]);
+
+  useEffect(() => {
+    setPage(1);
+  }, [isProspects, tab]);
+
+  const toggleSelected = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
+  const selectCurrentPage = () => setSelectedIds((current) => { const next = new Set(current); if (selectedOnPage.length === pageIds.length) pageIds.forEach((id) => next.delete(id)); else pageIds.forEach((id) => next.add(id)); return next; });
+  const runBulk = async () => {
+    if (!bulkAction || selectedIds.size === 0) return;
+    const reason = bulkAction === "cancel" ? window.prompt("Cancellation reason", "Bulk admin cancellation") : undefined;
+    if (bulkAction === "cancel" && !reason) return;
+    if (!window.confirm(`Run ${bulkAction.replaceAll("_", " ")} for ${selectedIds.size} selected order(s)?`)) return;
+    setBulkRunning(true); setBulkResult(null);
+    try { const data = await bulkAdminOrders({ order_ids: [...selectedIds], action: bulkAction, reason }) as { summary: { success: number; failed: number; skipped: number } }; setBulkResult(data.summary); toast.success(`${data.summary.success} succeeded · ${data.summary.failed} failed · ${data.summary.skipped} skipped`); await load(); }
+    catch (e) { toast.error(e instanceof Error ? e.message : "Bulk operation failed"); }
+    finally { setBulkRunning(false); }
+  };
 
   const saveStatus = async (id: string, patch: Record<string, unknown>) => {
     try {
@@ -309,7 +339,7 @@ function AdminOrders() {
 
       <div className="grid gap-3 border bg-card p-4 md:grid-cols-4">
         <input
-          placeholder="Search name / phone / id"
+          placeholder="Search order / name / phone / AWB"
           value={q}
           onChange={(e) => setQ(e.target.value)}
           className="h-10 border px-3 text-sm md:col-span-3"
@@ -341,7 +371,7 @@ function AdminOrders() {
               aria-pressed={tab === t.id}
               onClick={() => setTab(t.id)}
             >
-              {t.label} ({paidOrders.filter((o) => workflowTabOf(o) === t.id).length})
+          {t.label}{tab === t.id && !isProspects ? ` (${totalOrders})` : ""}
             </Button>
           ))}
         </div>
@@ -358,10 +388,11 @@ function AdminOrders() {
       )}
 
       <div className="overflow-x-auto border bg-card">
+        <div className="flex flex-wrap items-center gap-3 border-b bg-white p-3 text-sm"><label className="flex items-center gap-2 font-semibold"><input type="checkbox" checked={pageIds.length > 0 && selectedOnPage.length === pageIds.length} onChange={selectCurrentPage} /> Select current page</label><span className="text-muted-foreground">{selectedIds.size} selected</span>{selectedIds.size > 0 && <><select value={bulkAction} onChange={(e) => setBulkAction(e.target.value)} className="h-9 border px-2 text-xs"><option value="">Bulk action</option><option value="accept">Accept & assign courier</option><option value="pack">Mark packed / dispatch</option><option value="refresh_tracking">Refresh tracking</option><option value="print_labels">Prepare labels</option><option value="cancel">Cancel orders</option></select><Button type="button" size="sm" variant="ink" disabled={!bulkAction || bulkRunning} onClick={() => void runBulk()}>{bulkRunning ? "Processing…" : "Run action"}</Button><Button type="button" size="sm" variant="outline" onClick={() => setSelectedIds(new Set())}>Clear</Button></>}{bulkResult && <span className="text-xs text-muted-foreground">Last result: {bulkResult.success} succeeded, {bulkResult.failed} failed, {bulkResult.skipped} skipped</span>}</div>
         <table className="w-full min-w-[960px] text-left text-sm">
           <thead className="border-b bg-secondary/60 text-xs tracking-wider uppercase">
             <tr>
-              <th className="p-3">Order ID</th>
+              <th className="p-3"><span className="sr-only">Select</span></th><th className="p-3">Order ID</th>
               <th className="p-3">Date</th>
               <th className="p-3">Customer</th>
               <th className="p-3">Phone</th>
@@ -375,14 +406,14 @@ function AdminOrders() {
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={9} className="p-6 text-muted-foreground">
+                <td colSpan={10} className="p-6 text-muted-foreground">
                   Loading…
                 </td>
               </tr>
             )}
             {!loading && visibleOrders.length === 0 && (
               <tr>
-                <td colSpan={9} className="p-6 text-muted-foreground">
+                <td colSpan={10} className="p-6 text-muted-foreground">
                   No orders in {WORKFLOW_TABS.find((item) => item.id === tab)?.label}.
                 </td>
               </tr>
@@ -397,6 +428,7 @@ function AdminOrders() {
                   setPickupDate(o.pickup_date || new Date(Date.now() + 86400000).toISOString().slice(0, 10));
                 }}
               >
+                <td className="p-3" onClick={(event) => event.stopPropagation()}><input aria-label={`Select ${orderNumberOf(o)}`} type="checkbox" checked={selectedIds.has(o.id)} onChange={() => toggleSelected(o.id)} /></td>
                 <td className="p-3 font-mono text-xs font-semibold">{orderNumberOf(o)}</td>
                 <td className="p-3">{new Date(o.created_at).toLocaleString()}</td>
                 <td className="p-3">{o.customer_name}</td>
@@ -459,6 +491,16 @@ function AdminOrders() {
           </tbody>
         </table>
       </div>
+      {filteredVisibleOrders.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
+          <p className="text-muted-foreground">Showing {(page - 1) * pageSize + 1}–{Math.min(page * pageSize, totalOrders)} of {totalOrders}</p>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>Previous</Button>
+            <span className="text-xs text-muted-foreground">Page {page} of {pageCount}</span>
+            <Button type="button" variant="outline" size="sm" disabled={page >= pageCount} onClick={() => setPage((current) => current + 1)}>Next</Button>
+          </div>
+        </div>
+      )}
 
       <style>{`@media print {
         body.printing-label > * { visibility: hidden !important; }

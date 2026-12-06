@@ -71,7 +71,7 @@ async function rest(config: PublicSupabase, token: string, path: string, init: R
       data = { message: text };
     }
   }
-  return { ok: response.ok, status: response.status, data };
+  return { ok: response.ok, status: response.status, data, headers: response.headers };
 }
 
 async function requireAdmin(
@@ -128,7 +128,7 @@ function hydrateOrder(order: OrderRow): OrderRow {
 
 function matchesQuery(order: OrderRow, q: string) {
   const s = q.toLowerCase();
-  return [order.id, order.customer_name, order.phone, order.email, order.razorpay_order_id].some(
+  return [order.id, order.customer_name, order.phone, order.email, order.razorpay_order_id, order.awb, order.tracking_number, order.courier].some(
     (value) => typeof value === "string" && value.toLowerCase().includes(s),
   );
 }
@@ -139,10 +139,23 @@ async function listOrders(config: PublicSupabase, token: string, url: URL) {
   const paymentStatus = url.searchParams.get("payment_status");
   const from = url.searchParams.get("from");
   const to = url.searchParams.get("to");
+  const workflow = url.searchParams.get("workflow");
+  const paymentGroup = url.searchParams.get("payment_group");
+  const page = Math.max(1, Number(url.searchParams.get("page") || 1));
+  const pageSize = Math.min(100, Math.max(1, Number(url.searchParams.get("page_size") || 25)));
   if (status) params.set("order_status", `eq.${status}`);
   if (paymentStatus) params.set("payment_status", `eq.${paymentStatus}`);
   if (from) params.append("created_at", `gte.${from}`);
   if (to) params.append("created_at", `lte.${to}`);
+  if (workflow === "pending") params.set("order_status", "in.(new,pending)");
+  if (workflow === "waiting_to_be_packed") params.set("order_status", "eq.waiting_to_be_packed");
+  if (workflow === "waiting_to_be_picked") params.set("order_status", "in.(packed,waiting_to_be_packed,picked)");
+  if (workflow === "shipped") params.set("order_status", "in.(shipped,in_transit,out_for_delivery)");
+  if (workflow === "delivered") params.set("order_status", "eq.delivered");
+  if (workflow === "exceptions") params.set("order_status", "in.(rto,cancelled)");
+  if (paymentGroup === "paid") params.set("payment_status", "in.(paid,advance_paid,cod_collected_pending_remittance,cod_remitted)");
+  if (paymentGroup === "prospects") params.set("payment_status", "in.(pending,advance_pending,failed,expired)");
+  params.set("limit", String(pageSize)); params.set("offset", String((page - 1) * pageSize));
 
   let result = await rest(config, token, `orders?${params.toString()}`);
   if (!result.ok) {
@@ -153,10 +166,17 @@ async function listOrders(config: PublicSupabase, token: string, url: URL) {
   if (!result.ok) return result;
   const q = url.searchParams.get("q") || "";
   const rows = (Array.isArray(result.data) ? result.data : []).map((row) => hydrateOrder(row as OrderRow));
-  return { ...result, data: q ? rows.filter((row) => matchesQuery(row, q)) : rows };
+  const filtered = q ? rows.filter((row) => matchesQuery(row, q)) : rows;
+  const range = result.headers?.get("content-range") || "";
+  return { ...result, data: filtered, total: Number(range.split("/")[1]) || filtered.length, page, page_size: pageSize };
 }
 
 function dashboardStats(orders: OrderRow[]) {
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date());
+  const isToday = (order: OrderRow) => {
+    const value = String(order.created_at || "");
+    return Boolean(value) && !Number.isNaN(Date.parse(value)) && new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Kolkata" }).format(new Date(value)) === today;
+  };
   const paid = orders.filter((order) => order.payment_status === "paid");
   const pending = orders.filter(
     (order) => order.payment_status === "pending" || order.payment_status === "advance_pending",
@@ -175,6 +195,8 @@ function dashboardStats(orders: OrderRow[]) {
   );
   const codRemittance = orders.filter((order) => order.payment_status === "cod_collected_pending_remittance");
   return {
+    todayOrders: orders.filter(isToday).length,
+    todayRevenuePaise: orders.filter((order) => isToday(order) && order.payment_status === "paid").reduce((sum, order) => sum + asNumber(order.total_paise), 0),
     totalOrders: orders.length,
     paidOrders: paid.length,
     pendingOrders: pending.length,
@@ -183,6 +205,15 @@ function dashboardStats(orders: OrderRow[]) {
     codToCollectCount: codToCollect.length,
     codRemittancePendingPaise: codRemittance.reduce((sum, order) => sum + asNumber(order.balance_due_paise), 0),
     codRemittancePendingCount: codRemittance.length,
+    ordersToPack: paid.filter((order) => order.order_status === "waiting_to_be_packed").length,
+    awaitingPickup: paid.filter((order) => ["packed", "waiting_to_be_picked", "picked"].includes(String(order.order_status))).length,
+    inTransit: paid.filter((order) => ["shipped", "in_transit", "out_for_delivery"].includes(String(order.order_status))).length,
+    deliveredOrders: paid.filter((order) => order.order_status === "delivered").length,
+    cancelledOrders: orders.filter((order) => order.order_status === "cancelled").length,
+    exceptionOrders: orders.filter((order) => ["rto", "cancelled"].includes(String(order.order_status))).length,
+    prepaidOrders: paid.filter((order) => order.payment_mode !== "cod_advance").length,
+    codOrders: orders.filter((order) => order.payment_mode === "cod_advance").length,
+    averageOrderValuePaise: paid.length ? Math.round(revenue / paid.length) : 0,
   };
 }
 
@@ -215,6 +246,9 @@ function productRow(input: Record<string, unknown>, withSlug: boolean) {
     "lengths",
     "active",
     "slug",
+    "sku",
+    "purchase_cost_paise",
+    "low_stock_threshold",
   ] as const;
   for (const key of copy) {
     if (input[key] !== undefined) row[key] = input[key];
@@ -227,6 +261,8 @@ function productRow(input: Record<string, unknown>, withSlug: boolean) {
   if (input.length !== undefined) row.length = Math.max(0.1, asNumber(input.length));
   if (input.breadth !== undefined) row.breadth = Math.max(0.1, asNumber(input.breadth));
   if (input.height !== undefined) row.height = Math.max(0.1, asNumber(input.height));
+  if (input.purchase_cost_paise !== undefined) row.purchase_cost_paise = Math.max(0, Math.round(asNumber(input.purchase_cost_paise)));
+  if (input.low_stock_threshold !== undefined) row.low_stock_threshold = Math.max(0, Math.round(asNumber(input.low_stock_threshold)));
   if (withSlug && row.slug === undefined) row.slug = slugify(String(input.name || ""));
   if (withSlug && row.name !== undefined) row.name = String(row.name).trim();
   return row;
@@ -470,11 +506,91 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     return json({ ok: true, admin: user });
   }
 
+  if (path === "/api/admin/notifications" && method === "GET") {
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 30)));
+    const unread = url.searchParams.get("unread") === "true" ? "&read_at=is.null" : "";
+    const result = await rest(config, token, `admin_notifications?select=*&order=created_at.desc&limit=${limit}${unread}`);
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Admin operations migration is required") }, 503);
+    return json({ ok: true, notifications: result.data || [] });
+  }
+  if (path === "/api/admin/notifications/read-all" && method === "POST") {
+    const result = await rest(config, token, "admin_notifications?read_at=is.null", { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ read_at: new Date().toISOString() }) });
+    return result.ok ? json({ ok: true, updated: Array.isArray(result.data) ? result.data.length : 0 }) : json({ ok: false, error: errorMessage(result.data, "Could not update notifications") }, 503);
+  }
+  const notificationMatch = path.match(/^\/api\/admin\/notifications\/([^/]+)\/read$/);
+  if (notificationMatch && method === "POST") {
+    const result = await rest(config, token, `admin_notifications?id=eq.${encodeURIComponent(notificationMatch[1])}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ read_at: new Date().toISOString() }) });
+    return result.ok ? json({ ok: true, updated: 1 }) : json({ ok: false, error: errorMessage(result.data, "Could not update notification") }, 503);
+  }
+  if (path === "/api/admin/activity-logs" && method === "GET") {
+    const limit = Math.min(100, Math.max(1, Number(url.searchParams.get("limit") || 50)));
+    const result = await rest(config, token, `admin_activity_logs?select=*&order=created_at.desc&limit=${limit}`);
+    return result.ok ? json({ ok: true, logs: result.data || [] }) : json({ ok: false, error: errorMessage(result.data, "Admin operations migration is required") }, 503);
+  }
+  if (path === "/api/admin/integration-status" && method === "GET") {
+    const env = runtimeEnv() as Record<string, string | undefined>;
+    const integrations = { supabase: { configured: Boolean(config.url && config.key), verified: Boolean(config.url && config.key) }, razorpay: { configured: Boolean(env.RAZORPAY_KEY_ID && env.RAZORPAY_KEY_SECRET), verified: false }, shipmozo: { configured: Boolean(env.SHIPMOZO_API_KEY && env.SHIPMOZO_BASE_URL), verified: false }, email: { configured: Boolean(env.RESEND_API_KEY || env.SMTP_HOST), verified: false } };
+    const logs = await rest(config, token, "integration_logs?select=*&order=created_at.desc&limit=20");
+    return json({ ok: true, integrations, recent_logs: logs.ok && Array.isArray(logs.data) ? logs.data : [] });
+  }
+  if (path === "/api/admin/integration-logs" && method === "GET") {
+    const result = await rest(config, token, "integration_logs?select=*&order=created_at.desc&limit=100");
+    return result.ok ? json({ ok: true, logs: result.data || [] }) : json({ ok: false, error: errorMessage(result.data, "Admin operations migration is required") }, 503);
+  }
+  if (path === "/api/admin/search" && method === "GET") {
+    const q = String(url.searchParams.get("q") || "").trim().toLowerCase().slice(0, 80);
+    if (q.length < 2) return json({ ok: true, results: [] });
+    const [orders, products] = await Promise.all([listOrders(config, token, url), rest(config, token, "products?select=id,name,sku,isbn&limit=500")]);
+    const results = [...((Array.isArray(orders.data) ? orders.data : []) as OrderRow[]).filter((o) => matchesQuery(o, q)).slice(0, 8).map((o) => ({ type: "order", id: o.id, label: o.id, meta: `${o.customer_name || "Customer"} · ${o.order_status || ""}`, link: "/admin/orders" })), ...((Array.isArray(products.data) ? products.data : []) as OrderRow[]).filter((p) => [p.name, p.sku, p.isbn].some((v) => String(v || "").toLowerCase().includes(q))).slice(0, 8).map((p) => ({ type: "product", id: p.id, label: p.name, meta: p.sku || p.isbn || "Book", link: "/admin/products" }))];
+    return json({ ok: true, results });
+  }
+
   if (path === "/api/admin/stats" && method === "GET") {
     const orders = await listOrders(config, token, new URL(request.url));
     if (!orders.ok) return json({ ok: false, error: errorMessage(orders.data, "Could not load orders") }, 502);
     return json({ ok: true, ...dashboardStats(orders.data as OrderRow[]) });
   }
+
+  if (path === "/api/admin/shipments" && method === "GET") {
+    const orders = await listOrders(config, token, url);
+    if (!orders.ok) return json({ ok: false, error: errorMessage(orders.data, "Could not load shipments") }, 502);
+    const all = (Array.isArray(orders.data) ? orders.data : []).filter((order) => order.shipmozo_order_id || order.awb || order.tracking_number || ["waiting_to_be_packed", "packed", "waiting_to_be_picked", "picked", "shipped", "in_transit", "out_for_delivery", "delivered"].includes(String(order.order_status)));
+    const normalize = (order: OrderRow) => { const raw = String(order.order_status); if (["cancelled", "rto"].includes(raw)) return "exception"; if (raw === "delivered") return "delivered"; if (raw === "out_for_delivery") return "out_for_delivery"; if (["picked", "shipped", "in_transit"].includes(raw)) return "in_transit"; if (["packed", "waiting_to_be_picked"].includes(raw)) return "pickup_pending"; if (raw === "waiting_to_be_packed") return "ready_to_dispatch"; return "unassigned"; };
+    const requested = url.searchParams.get("status"); const courier = url.searchParams.get("courier");
+    const filtered = all.filter((order) => (!requested || normalize(order) === requested) && (!courier || String(order.courier || "") === courier));
+    const page = Math.max(1, Number(url.searchParams.get("page") || 1)); const pageSize = Math.min(100, Math.max(10, Number(url.searchParams.get("page_size") || 25)));
+    const count = (status: string) => all.filter((o) => normalize(o) === status).length; const costs = all.map((o) => Number(o.courier_cost)).filter(Number.isFinite); const counts = { total: all.length, ready_to_dispatch: count("ready_to_dispatch"), pickup_pending: count("pickup_pending"), picked_up: all.filter((o) => ["picked", "in_transit", "out_for_delivery"].includes(String(o.order_status))).length, in_transit: count("in_transit"), out_for_delivery: count("out_for_delivery"), delivered: count("delivered"), exceptions: count("exception"), rto: all.filter((o) => String(o.order_status) === "rto").length };
+    return json({ ok: true, shipments: filtered.slice((page - 1) * pageSize, page * pageSize).map((o) => ({ ...o, normalized_shipping_status: normalize(o) })), total: filtered.length, page, page_size: pageSize, counts, shipping_expense: costs.reduce((a, b) => a + b, 0), average_shipping_cost: costs.length ? costs.reduce((a, b) => a + b, 0) / costs.length : null, couriers: [...new Set(all.map((o) => o.courier).filter(Boolean))] });
+  }
+
+  if (path === "/api/admin/finance" && method === "GET") {
+    const ordersResult = await listOrders(config, token, url); if (!ordersResult.ok) return json({ ok: false, error: errorMessage(ordersResult.data, "Could not load finance records") }, 502);
+    const orders = Array.isArray(ordersResult.data) ? ordersResult.data : []; const gross = orders.reduce((s, o) => s + (Array.isArray(o.order_items) ? o.order_items.reduce((x, i) => x + asNumber(i.price_paise_snapshot) * asNumber(i.quantity), 0) : asNumber(o.total_paise)), 0); const paid = orders.filter((o) => ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(o.payment_status))); const prepaid = paid.filter((o) => o.payment_mode !== "cod_advance"); const cod = paid.filter((o) => o.payment_mode === "cod_advance");
+    const [tx, st, rf] = await Promise.all([rest(config, token, "financial_transactions?select=*&order=created_at.desc&limit=500"), rest(config, token, "financial_settlements?select=*&order=created_at.desc&limit=200"), rest(config, token, "financial_refunds?select=*&order=requested_at.desc&limit=200")]); const transactions = tx.ok && Array.isArray(tx.data) ? tx.data : []; const settlements = st.ok && Array.isArray(st.data) ? st.data : []; const refunds = rf.ok && Array.isArray(rf.data) ? rf.data : []; const shipping = orders.reduce((s, o) => s + asNumber(o.courier_cost), 0); const purchase = orders.reduce((s, o) => s + (Array.isArray(o.order_items) ? o.order_items.reduce((x, i) => x + asNumber(i.purchase_cost_snapshot_paise) * asNumber(i.quantity), 0) : 0), 0); const net = paid.reduce((s, o) => s + asNumber(o.total_paise), 0);
+    const rows = orders.map((o) => { const cost = Array.isArray(o.order_items) ? o.order_items.reduce((x, i) => x + asNumber(i.purchase_cost_snapshot_paise) * asNumber(i.quantity), 0) : 0; const ship = asNumber(o.courier_cost); return { ...o, gross_paise: Array.isArray(o.order_items) ? o.order_items.reduce((x, i) => x + asNumber(i.price_paise_snapshot) * asNumber(i.quantity), 0) : asNumber(o.total_paise), purchase_cost_paise: cost, purchase_cost_known: Array.isArray(o.order_items) && o.order_items.every((i) => i.purchase_cost_snapshot_paise != null), shipping_expense_paise: ship, contribution_paise: asNumber(o.total_paise) - cost - ship }; });
+    return json({ ok: true, metrics: { gross_order_value_paise: gross, discounts_paise: orders.reduce((s, o) => s + asNumber(o.discount_paise || (o.address && (o.address as Record<string, unknown>).discount_paise)), 0), net_sales_paise: net, prepaid_received_paise: prepaid.reduce((s, o) => s + asNumber(o.total_paise), 0), cod_order_value_paise: cod.reduce((s, o) => s + asNumber(o.total_paise), 0), confirmed_cod_paise: cod.filter((o) => o.payment_status === "cod_remitted").reduce((s, o) => s + asNumber(o.total_paise), 0), pending_cod_paise: cod.filter((o) => o.payment_status !== "cod_remitted").reduce((s, o) => s + asNumber(o.total_paise), 0), purchase_cost_paise: purchase, shipping_expense_paise: shipping, gateway_fee_paise: transactions.filter((t) => t.transaction_type === "payment_gateway_fee").reduce((s, t) => s + asNumber(t.amount_paise), 0), refund_paise: refunds.reduce((s, r) => s + asNumber(r.amount_paise), 0), contribution_paise: rows.filter((o) => ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(o.payment_status))).reduce((s, o) => s + o.contribution_paise, 0), incomplete_cost_orders: rows.filter((o) => !o.purchase_cost_known).length }, orders: rows, transactions, settlements, refunds });
+  }
+  if (path === "/api/admin/finance/transactions" && method === "POST") {
+    const input = await readBody(request); const row = { transaction_ref: String(input.transaction_ref || `FIN-${crypto.randomUUID()}`), order_id: input.order_id || null, transaction_type: input.transaction_type || "financial_adjustment", amount_paise: Math.max(0, Math.round(Number(input.amount_paise) || 0)), currency: "INR", entry_side: input.entry_side === "debit" ? "debit" : "credit", provider: input.provider || null, provider_reference: input.provider_reference || null, status: input.status || "recorded", source: input.source || "admin", idempotency_ref: input.idempotency_ref || null, reason: String(input.reason || ""), admin_user_id: user.id };
+    const result = await rest(config, token, "financial_transactions?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not record transaction") }, 400); return json({ ok: true, transaction: Array.isArray(result.data) ? result.data[0] : result.data });
+  }
+  if (path === "/api/admin/finance/settlements" && method === "POST") { const input = await readBody(request); const gross = Math.max(0, Math.round(Number(input.gross_amount_paise) || 0)); const deductions = Math.max(0, Math.round(Number(input.deductions_paise) || 0)); const row = { settlement_ref: String(input.settlement_ref || "").trim(), provider: String(input.provider || "").trim(), period_start: input.period_start || null, period_end: input.period_end || null, gross_amount_paise: gross, deductions_paise: deductions, net_amount_paise: Math.max(0, Math.round(Number(input.net_amount_paise ?? gross - deductions))), bank_reference: input.bank_reference || null, settlement_date: input.settlement_date || null, status: input.status || "unreconciled", notes: String(input.notes || ""), admin_user_id: user.id }; if (!row.settlement_ref || !row.provider) return json({ ok: false, error: "Settlement reference and provider are required" }, 400); const result = await rest(config, token, "financial_settlements?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify(row) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not record settlement") }, 400); return json({ ok: true, settlement: Array.isArray(result.data) ? result.data[0] : result.data }, 201); }
+  if (path === "/api/admin/refunds" && method === "POST") { const input = await readBody(request); const orderId = String(input.order_id || ""); const orderResult = await rest(config, token, `orders?id=eq.${orderId}&select=*`); const order = Array.isArray(orderResult.data) ? orderResult.data[0] as OrderRow : null; if (!order) return json({ ok: false, error: "Order not found" }, 404); if (!["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(order.payment_status))) return json({ ok: false, error: "No captured payment is eligible for refund" }, 400); const amount = Math.round(Number(input.amount_paise) || 0); if (amount <= 0) return json({ ok: false, error: "Refund amount must be positive" }, 400); const existing = await rest(config, token, `financial_refunds?order_id=eq.${orderId}&select=amount_paise,status`); const refunded = Array.isArray(existing.data) ? existing.data.filter((x) => x.status !== "rejected").reduce((sum, x) => sum + asNumber(x.amount_paise), 0) : 0; if (refunded + amount > asNumber(order.total_paise)) return json({ ok: false, error: "Cumulative refunds cannot exceed captured order amount" }, 400); const ref = String(input.refund_ref || `REF-${crypto.randomUUID()}`); const status = String(input.status || "pending_provider"); const provider = order.payment_mode === "cod_advance" ? "manual_cod" : "razorpay"; const created = await rest(config, token, "financial_refunds?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ refund_ref: ref, order_id: orderId, payment_reference: order.razorpay_payment_id || null, amount_paise: amount, reason: String(input.reason || "Approved return"), status, provider, idempotency_ref: input.idempotency_ref || `refund-${orderId}-${ref}`, admin_user_id: user.id }) }); if (!created.ok) { if (/duplicate|unique/i.test(errorMessage(created.data, ""))) return json({ ok: true, duplicate: true }); return json({ ok: false, error: errorMessage(created.data, "Could not record refund") }, 400); } const refund = Array.isArray(created.data) ? created.data[0] : created.data; const history = await rest(config, token, "refund_status_history", { method: "POST", body: JSON.stringify({ refund_id: refund.id, to_status: status, note: "Refund record created; provider action not initiated", admin_user_id: user.id }) }); if (!history.ok) return json({ ok: false, error: errorMessage(history.data, "Could not record refund history") }, 400); const ledger = await rest(config, token, "financial_transactions", { method: "POST", body: JSON.stringify({ transaction_ref: `REFUND-${ref}`, order_id: orderId, transaction_type: "refund", amount_paise: amount, currency: "INR", entry_side: "debit", provider, provider_reference: order.razorpay_payment_id || null, status: "recorded", source: "return_refund", idempotency_ref: `refund-ledger-${ref}`, reason: String(input.reason || "Approved return"), admin_user_id: user.id }) }); if (!ledger.ok && !/duplicate|unique/i.test(errorMessage(ledger.data, ""))) return json({ ok: false, error: errorMessage(ledger.data, "Could not record refund ledger") }, 400); return json({ ok: true, refund, duplicate: false, provider_action_required: true, provider_action: provider === "manual_cod" ? "manual_cod_reconciliation" : "verified_razorpay_refund_required" }, 201); }
+  if (path.match(/^\/api\/admin\/orders\/[^/]+\/cancel-with-history$/) && method === "POST") { const orderId = path.split("/")[4]; if (!isUuid(orderId)) return json({ ok: false, error: "Invalid order id" }, 400); const orderResult = await rest(config, token, `orders?id=eq.${orderId}&select=*`); const order = Array.isArray(orderResult.data) ? orderResult.data[0] as OrderRow : null; if (!order) return json({ ok: false, error: "Order not found" }, 404); if (["shipped", "in_transit", "out_for_delivery", "delivered", "rto"].includes(String(order.order_status))) return json({ ok: false, error: "This order cannot be cancelled at its current shipping stage" }, 400); const eligible = ["paid", "advance_paid"].includes(String(order.payment_status)); const inserted = await rest(config, token, "cancellation_history", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_id: orderId, from_status: order.order_status, reason: String((await readBody(request)).reason || "Admin cancellation"), refund_eligible: eligible, admin_user_id: user.id, idempotency_ref: `cancel-${orderId}` }) }); if (!inserted.ok && !/duplicate|unique/i.test(errorMessage(inserted.data, ""))) return json({ ok: false, error: errorMessage(inserted.data, "Could not record cancellation") }, 400); if (inserted.ok) { const updated = await rest(config, token, `orders?id=eq.${orderId}`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: "cancelled" }) }); if (!updated.ok) return json({ ok: false, error: errorMessage(updated.data, "Could not cancel order") }, 400); } return json({ ok: true, cancelled: true, already: !inserted.ok, refund_eligible: eligible }); }
+  if (path === "/api/admin/customers" && method === "GET") { const result = await rest(config, token, "orders?select=*&order=created_at.asc"); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load customers") }, 502); const map = new Map<string, Record<string, unknown>>(); for (const order of (Array.isArray(result.data) ? result.data : []) as OrderRow[]) { const key = order.customer_id ? `user:${order.customer_id}` : (order.email && order.phone ? `guest:${String(order.email).trim().toLowerCase()}|${String(order.phone).replace(/\\D/g, "")}` : `guest-order:${order.id}`); const row = map.get(key) || { customer_key: key, customer_id: order.customer_id || null, name: order.customer_name || "Guest customer", email: order.email || null, phone: order.phone || null, total_orders: 0, completed_orders: 0, total_spending_paise: 0, orders: [] as OrderRow[] }; row.total_orders = Number(row.total_orders) + 1; row.completed_orders = Number(row.completed_orders) + (String(order.order_status) === "delivered" ? 1 : 0); row.total_spending_paise = Number(row.total_spending_paise) + (["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(order.payment_status)) && String(order.order_status) !== "cancelled" ? asNumber(order.total_paise) : 0); (row.orders as OrderRow[]).push(order); row.segment = Number(row.total_orders) >= 2 ? "repeat" : "new"; map.set(key, row); } const rows = [...map.values()]; const search = String(url.searchParams.get("search") || "").toLowerCase(); const filtered = search ? rows.filter((r) => [r.name, r.email, r.phone, r.customer_key].some((v) => String(v || "").toLowerCase().includes(search))) : rows; return json({ ok: true, customers: filtered, total: filtered.length, page: 1, page_size: filtered.length }); }
+  if (path === "/api/admin/customers/overview" && method === "GET") { const result = await rest(config, token, "orders?select=id,customer_id,customer_name,email,phone,total_paise,payment_status,order_status"); const orders = (Array.isArray(result.data) ? result.data : []) as OrderRow[]; const keys = new Set(orders.map((o) => o.customer_id ? `user:${o.customer_id}` : (o.email && o.phone ? `guest:${String(o.email).trim().toLowerCase()}|${String(o.phone).replace(/\\D/g, "")}` : `guest-order:${o.id}`))); const paid = orders.filter((o) => ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(o.payment_status)) && String(o.order_status) !== "cancelled"); const repeat = [...keys].filter((key) => orders.filter((o) => (o.customer_id ? `user:${o.customer_id}` : (o.email && o.phone ? `guest:${String(o.email).trim().toLowerCase()}|${String(o.phone).replace(/\\D/g, "")}` : `guest-order:${o.id}`)) === key).length >= 2).length; return json({ ok: true, metrics: { identifiable_customers: keys.size, new_customers: keys.size - repeat, repeat_customers: repeat, completed_orders: orders.filter((o) => o.order_status === "delivered").length, cancelled_orders: orders.filter((o) => o.order_status === "cancelled").length, average_customer_order_value_paise: paid.length ? Math.round(paid.reduce((s, o) => s + asNumber(o.total_paise), 0) / paid.length) : 0, average_customer_spending_paise: keys.size ? Math.round(paid.reduce((s, o) => s + asNumber(o.total_paise), 0) / keys.size) : 0, repeat_purchase_rate: keys.size ? repeat / keys.size : 0, lifetime_spending_paise: paid.reduce((s, o) => s + asNumber(o.total_paise), 0) } }); }
+  if (path === "/api/admin/marketing/overview" && method === "GET") { const [orders, campaigns, usage] = await Promise.all([rest(config, token, "orders?select=id,total_paise,payment_status,order_status,coupon_code,discount_paise"), rest(config, token, "marketing_campaigns?select=id,status"), rest(config, token, "coupon_usage?select=id")]); const rows = Array.isArray(orders.data) ? orders.data as OrderRow[] : []; return json({ ok: true, metrics: { coupon_redemptions: Array.isArray(usage.data) ? usage.data.length : 0, coupon_orders: rows.filter((o) => o.coupon_code).length, coupon_discount_paise: rows.reduce((s, o) => s + asNumber(o.discount_paise), 0), prospect_orders: rows.filter((o) => ["pending", "failed", "advance_pending"].includes(String(o.payment_status))).length, campaigns: Array.isArray(campaigns.data) ? campaigns.data.length : 0 } }); }
+  if (path === "/api/admin/campaigns" && method === "GET") { const result = await rest(config, token, "marketing_campaigns?select=*&order=created_at.desc"); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load campaigns") }, 502); return json({ ok: true, campaigns: result.data }); }
+  if (path === "/api/admin/campaigns" && method === "POST") { const input = await readBody(request); if (!String(input.name || "").trim()) return json({ ok: false, error: "Campaign name is required" }, 400); const result = await rest(config, token, "marketing_campaigns?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ name: String(input.name).trim(), description: String(input.description || ""), campaign_type: String(input.campaign_type || "promotion"), target_segment: input.target_segment || null, status: input.status || "draft", notes: String(input.notes || ""), created_by: user.id }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not create campaign") }, 400); return json({ ok: true, campaign: Array.isArray(result.data) ? result.data[0] : result.data }, 201); }
+  const campaignMatch = path.match(/^\/api\/admin\/campaigns\/([^/]+)$/); if (campaignMatch && isUuid(campaignMatch[1]) && method === "PATCH") { const input = await readBody(request); const result = await rest(config, token, `marketing_campaigns?id=eq.${campaignMatch[1]}&select=*`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ ...input, updated_at: new Date().toISOString(), created_by: user.id }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not update campaign") }, 400); return json({ ok: true, campaign: Array.isArray(result.data) ? result.data[0] : result.data }); }
+  if (path === "/api/admin/reports" && method === "GET") { const from = url.searchParams.get("from"); const to = url.searchParams.get("to"); const ordersResult = await listOrders(config, token, url); if (!ordersResult.ok) return json({ ok: false, error: errorMessage(ordersResult.data, "Could not load reports") }, 502); const all = (Array.isArray(ordersResult.data) ? ordersResult.data : []) as OrderRow[]; const inRange = (o: OrderRow) => { const date = String(o.created_at || "").slice(0, 10); return (!from || date >= from) && (!to || date <= to); }; const orders = all.filter(inRange); const paid = orders.filter((o) => ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"].includes(String(o.payment_status)) && String(o.order_status) !== "cancelled"); const productMap = new Map<string, Record<string, unknown>>(); for (const order of paid) for (const item of (Array.isArray(order.order_items) ? order.order_items : []) as OrderRow[]) { const key = String(item.product_id || item.name || "unknown"); const row = productMap.get(key) || { product_id: item.product_id || null, title: item.name || "Unknown product", orders: 0, units: 0, gross_paise: 0, discount_paise: 0, net_sales_paise: 0, contribution_paise: 0, stock: 0 }; row.orders = Number(row.orders) + 1; row.units = Number(row.units) + Number(item.quantity || 0); row.gross_paise = Number(row.gross_paise) + asNumber(item.price_paise_snapshot || item.price_paise) * Number(item.quantity || 0); row.discount_paise = Number(row.discount_paise) + asNumber(item.discount_allocated_paise); row.net_sales_paise = Number(row.gross_paise) - Number(row.discount_paise); row.contribution_paise = Number(row.net_sales_paise) - (item.purchase_cost_snapshot_paise == null ? 0 : asNumber(item.purchase_cost_snapshot_paise) * Number(item.quantity || 0)); productMap.set(key, row); } const gross = paid.reduce((s, o) => s + asNumber(o.total_paise), 0); const status: Record<string, number> = {}; for (const o of orders) status[String(o.order_status)] = (status[String(o.order_status)] || 0) + 1; return json({ ok: true, range: { from, to, timezone: "Asia/Kolkata" }, metrics: { gross_order_value_paise: gross, net_sales_paise: gross - orders.reduce((s, o) => s + asNumber(o.discount_paise), 0), confirmed_collections_paise: gross, total_orders: orders.length, completed_orders: orders.filter((o) => o.order_status === "delivered").length, cancelled_orders: orders.filter((o) => o.order_status === "cancelled").length, average_order_value_paise: paid.length ? Math.round(gross / paid.length) : 0, units_sold: [...productMap.values()].reduce((s, p) => s + Number(p.units), 0), recorded_expenses_paise: 0, refunds_paise: 0, contribution_paise: [...productMap.values()].reduce((s, p) => s + Number(p.contribution_paise), 0), contribution_margin: gross ? [...productMap.values()].reduce((s, p) => s + Number(p.contribution_paise), 0) / gross : 0 }, trends: [], product_rows: [...productMap.values()], inventory_rows: [], status_distribution: status, payment_distribution: {}, limitations: ["Worker report fallback includes order-backed metrics; ledger joins require the Express/Supabase reporting path."] }); }
+  if (path === "/api/admin/returns" && method === "GET") { const status = url.searchParams.get("status"); const query = `return_requests?select=*,return_items(*),orders(id,customer_name,phone,total_paise,payment_status,razorpay_payment_id,awb,courier)&order=requested_at.desc${status ? `&status=eq.${encodeURIComponent(status)}` : ""}`; const result = await rest(config, token, query); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load returns") }, 502); return json({ ok: true, returns: result.data }); }
+  if (path === "/api/admin/returns" && method === "POST") { const input = await readBody(request); const orderId = String(input.order_id || ""); const orderResult = await rest(config, token, `orders?id=eq.${orderId}&select=*,order_items(*)`); const order = Array.isArray(orderResult.data) ? orderResult.data[0] as OrderRow : null; if (!order) return json({ ok: false, error: "Order not found" }, 404); if (!["delivered", "shipped", "in_transit", "out_for_delivery"].includes(String(order.order_status))) return json({ ok: false, error: "This order is not eligible for a return" }, 400); const source = Array.isArray(order.order_items) ? order.order_items.find((x) => String(x.id) === String(input.items?.[0]?.order_item_id)) : null; const qty = Math.max(1, Math.round(Number(input.items?.[0]?.quantity) || 0)); if (!source || qty > Number(source.quantity || 0) || !source.product_id) return json({ ok: false, error: "Return quantity exceeds purchased quantity or product reference is missing" }, 400); const returnResult = await rest(config, token, "return_requests?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_id: orderId, reason: String(input.reason || "Customer return"), notes: String(input.notes || ""), idempotency_ref: input.idempotency_ref || `return-${orderId}-${Date.now()}`, admin_user_id: user.id }) }); if (!returnResult.ok) return json({ ok: false, error: errorMessage(returnResult.data, "Could not create return") }, 400); const created = Array.isArray(returnResult.data) ? returnResult.data[0] : returnResult.data; await rest(config, token, "return_items", { method: "POST", body: JSON.stringify({ return_id: created.id, order_item_id: source.id, product_id: source.product_id, requested_quantity: qty }) }); await rest(config, token, "return_status_history", { method: "POST", body: JSON.stringify({ return_id: created.id, to_status: "requested", note: "Return request created", admin_user_id: user.id }) }); return json({ ok: true, return: created }, 201); }
+  if (path === "/api/admin/returns/overview" && method === "GET") { const [r, e, o] = await Promise.all([rest(config, token, "return_requests?select=id,status"), rest(config, token, "delivery_exceptions?select=id,type,status"), rest(config, token, "orders?select=id,order_status")]); const returns = Array.isArray(r.data) ? r.data : []; const exceptions = Array.isArray(e.data) ? e.data : []; const orders = Array.isArray(o.data) ? o.data : []; return json({ ok: true, metrics: { requested: returns.filter((x) => x.status === "requested").length, inspection_pending: returns.filter((x) => ["approved", "received"].includes(String(x.status))).length, refund_pending: returns.filter((x) => x.status === "refund_pending").length, refunded: returns.filter((x) => x.status === "refunded").length, open_ndr: exceptions.filter((x) => x.type === "ndr" && x.status !== "resolved").length, open_rto: exceptions.filter((x) => x.type === "rto" && !["resolved", "inspected"].includes(String(x.status))).length, cancelled: orders.filter((x) => x.order_status === "cancelled").length } }); }
+  const returnMatch = path.match(/^\/api\/admin\/returns\/([^/]+)(?:\/(inspect))?$/); if (returnMatch && isUuid(returnMatch[1])) { const id = returnMatch[1]; if (returnMatch[2] === "inspect" && method === "POST") { const input = await readBody(request); const result = await rest(config, token, "rpc/complete_return_inspection", { method: "POST", body: JSON.stringify({ p_return_id: id, p_admin_user_id: user.id, p_items: input.items || [] }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not complete inspection") }, 400); return json({ ok: true, result: result.data }); } if (!returnMatch[2] && method === "PATCH") { const input = await readBody(request); const status = String(input.status || ""); if (!["requested", "approved", "rejected", "received", "inspected", "refund_pending", "refunded", "closed"].includes(status)) return json({ ok: false, error: "Invalid return status" }, 400); const current = await rest(config, token, `return_requests?id=eq.${id}&select=status`); const previous = Array.isArray(current.data) ? current.data[0]?.status : null; const result = await rest(config, token, `return_requests?id=eq.${id}&select=*`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status, notes: input.notes || "", admin_user_id: user.id, ...(status === "approved" ? { approved_at: new Date().toISOString() } : {}) }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not update return") }, 400); if (status === "approved") { const items = await rest(config, token, `return_items?return_id=eq.${id}&select=id,requested_quantity`); for (const item of (Array.isArray(items.data) ? items.data : [])) { const approved = input.approved_quantities?.[item.id] == null ? item.requested_quantity : Math.max(0, Math.round(Number(input.approved_quantities[item.id]) || 0)); if (approved > Number(item.requested_quantity || 0)) return json({ ok: false, error: "Approved quantity cannot exceed requested quantity" }, 400); await rest(config, token, `return_items?id=eq.${item.id}`, { method: "PATCH", body: JSON.stringify({ approved_quantity: approved }) }); } } await rest(config, token, "return_status_history", { method: "POST", body: JSON.stringify({ return_id: id, from_status: previous, to_status: status, note: input.note || "", admin_user_id: user.id }) }); return json({ ok: true, return: Array.isArray(result.data) ? result.data[0] : result.data }); } }
+  if (path === "/api/admin/exceptions" && method === "GET") { const type = url.searchParams.get("type"); const status = url.searchParams.get("status"); const query = `delivery_exceptions?select=*,orders(id,customer_name,phone,awb,courier,order_status)&order=created_at.desc${type ? `&type=eq.${type}` : ""}${status ? `&status=eq.${status}` : ""}`; const result = await rest(config, token, query); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load exceptions") }, 502); return json({ ok: true, exceptions: result.data }); }
+  if (path === "/api/admin/exceptions" && method === "POST") { const input = await readBody(request); const type = input.type === "rto" ? "rto" : "ndr"; if (!input.order_id || !String(input.reason || "").trim()) return json({ ok: false, error: "Order and reason are required" }, 400); const result = await rest(config, token, "delivery_exceptions?select=*", { method: "POST", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_id: input.order_id, type, provider_status: input.provider_status || null, reason: String(input.reason), status: input.status || "open", provider_reference: input.provider_reference || null, idempotency_ref: input.idempotency_ref || `exception-${type}-${input.order_id}-${Date.now()}`, admin_user_id: user.id }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not create exception") }, 400); return json({ ok: true, exception: Array.isArray(result.data) ? result.data[0] : result.data }, 201); }
+  const exceptionMatch = path.match(/^\/api\/admin\/exceptions\/([^/]+)$/); if (exceptionMatch && isUuid(exceptionMatch[1]) && method === "PATCH") { const input = await readBody(request); const status = String(input.status || "resolved"); const result = await rest(config, token, `delivery_exceptions?id=eq.${exceptionMatch[1]}&select=*`, { method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ status, resolution_note: input.resolution_note || "", customer_contacted_at: input.customer_contacted ? new Date().toISOString() : null, resolved_at: ["resolved", "received", "inspected"].includes(status) ? new Date().toISOString() : null, admin_user_id: user.id }) }); if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not update exception") }, 400); return json({ ok: true, exception: Array.isArray(result.data) ? result.data[0] : result.data }); }
 
   if (path === "/api/admin/categories" && method === "GET") {
     const result = await rest(config, token, "categories?select=*&order=sort_order.asc,name.asc");
@@ -540,11 +656,31 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     return json({ ok: true, products: result.data });
   }
 
+  if (path === "/api/admin/inventory" && method === "GET") {
+    const result = await rest(config, token, "products?select=id,name,slug,sku,isbn,stock,reserved_stock,damaged_stock,low_stock_threshold,purchase_cost_paise,active&order=name.asc");
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load inventory") }, 502);
+    return json({ ok: true, inventory: result.data });
+  }
+  if (path === "/api/admin/inventory/movements" && method === "GET") {
+    const productId = url.searchParams.get("product_id");
+    const query = `inventory_movements?select=*,products(name,sku)&order=created_at.desc&limit=200${productId ? `&product_id=eq.${encodeURIComponent(productId)}` : ""}`;
+    const result = await rest(config, token, query);
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not load inventory history") }, 502);
+    return json({ ok: true, movements: result.data });
+  }
+  if (path === "/api/admin/inventory/adjust" && method === "POST") {
+    const input = await readBody(request);
+    const result = await rest(config, token, "rpc/adjust_inventory", { method: "POST", body: JSON.stringify({
+      p_product_id: input.product_id, p_delta: Math.trunc(Number(input.quantity_change)), p_movement_type: input.movement_type || (Number(input.quantity_change) > 0 ? "adjustment_in" : "adjustment_out"), p_reason: String(input.reason || ""), p_order_id: input.order_id || null, p_idempotency_key: input.idempotency_key || crypto.randomUUID(), p_admin_user_id: user.id,
+    }) });
+    if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not adjust inventory") }, 400);
+    return json({ ok: true, ...(result.data as Record<string, unknown>) });
+  }
+
   if (path === "/api/admin/products" && method === "POST") {
     const input = await readBody(request);
     const row = productRow(input, true);
     if (!String(row.name || "").trim()) return json({ ok: false, error: "name is required" }, 400);
-    console.log("[admin/products] supabase payload", row);
     const result = await rest(config, token, "products?select=*", {
       method: "POST",
       headers: { Prefer: "return=representation" },
@@ -565,7 +701,6 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     const id = productId;
     if (method === "PATCH") {
       const row = productRow(await readBody(request), false);
-      console.log("[admin/products] supabase payload", { id, ...row });
       const result = await rest(config, token, `products?id=eq.${id}&select=*`, {
         method: "PATCH",
         headers: { Prefer: "return=representation" },
@@ -597,7 +732,30 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   if (path === "/api/admin/orders" && method === "GET") {
     const orders = await listOrders(config, token, url);
     if (!orders.ok) return json({ ok: false, error: errorMessage(orders.data, "Could not load orders") }, 502);
-    return json({ ok: true, orders: orders.data });
+    return json({ ok: true, orders: orders.data, total: orders.total, page: orders.page, page_size: orders.page_size });
+  }
+
+  if (path === "/api/admin/orders/bulk" && method === "POST") {
+    const input = await readBody(request);
+    const ids = [...new Set((Array.isArray(input.order_ids) ? input.order_ids : []).map(String).filter((id) => isUuid(id)))];
+    const action = String(input.action || "");
+    const operationRef = String(input.operation_ref || crypto.randomUUID());
+    if (!ids.length || ids.length > 50) return json({ ok: false, error: "Select between 1 and 50 valid orders" }, 400);
+    if (!['accept', 'pack', 'dispatch', 'assign_courier', 'refresh_tracking', 'print_labels', 'cancel'].includes(action)) return json({ ok: false, error: "Unsupported bulk action" }, 400);
+    const results: Array<Record<string, unknown>> = [];
+    for (let index = 0; index < ids.length; index += 2) {
+      const chunk = ids.slice(index, index + 2);
+      const settled = await Promise.allSettled(chunk.map(async (id) => {
+        const route = action === "dispatch" ? "pack" : action === "assign_courier" ? "accept" : action;
+        const response = await publicAdminResponse(new Request(new URL(`/api/admin/orders/${id}/${route}`, request.url), { method: route === "label" ? "GET" : "POST", headers: { authorization: request.headers.get("authorization") || "", "content-type": "application/json" }, body: route === "label" ? undefined : JSON.stringify({ pickup_date: input.pickup_date, reason: input.reason }) }), env);
+        const data = response ? await response.json().catch(() => ({})) as Record<string, unknown> : {};
+        return response && response.ok ? { order_id: id, status: "success", ...(route === "label" ? { label: data.label } : {}) } : { order_id: id, status: "failed", reason: String(data.error || "Operation failed").slice(0, 240) };
+      }));
+      settled.forEach((item, itemIndex) => results.push(item.status === "fulfilled" ? item.value : { order_id: chunk[itemIndex], status: "failed", reason: String(item.reason instanceof Error ? item.reason.message : "Operation failed").slice(0, 240) }));
+    }
+    const summary = { success: results.filter((r) => r.status === "success").length, failed: results.filter((r) => r.status === "failed").length, skipped: 0 };
+    await rest(config, token, "admin_activity_logs", { method: "POST", body: JSON.stringify({ admin_user_id: user.id, action: `orders.bulk.${action}`, entity_type: "order_batch", entity_id: operationRef, correlation_ref: operationRef, reason: input.reason || null, updated_value: { order_ids: ids, results, summary } }) });
+    return json({ ok: true, operation_ref: operationRef, action, results, summary });
   }
 
   if (path === "/api/admin/orders/export.csv" && method === "GET") {
@@ -916,6 +1074,8 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       });
       if (!result.ok) return json({ ok: false, error: errorMessage(result.data, "Could not update review") }, 400);
       const review = Array.isArray(result.data) ? result.data[0] : null;
+      const body = parsed.row as Record<string, unknown>;
+      if (Object.prototype.hasOwnProperty.call(body, "published")) await rest(config, token, "review_moderation_history", { method: "POST", body: JSON.stringify({ review_id: id, from_published: current.published, to_published: Boolean(body.published), reason: String((body as Record<string, unknown>).moderation_reason || ""), admin_user_id: user.id }) });
       return json({ ok: true, review: review ? shapeReview(review as Record<string, unknown>) : null });
     }
     if (method === "DELETE") {

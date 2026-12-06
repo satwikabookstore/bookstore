@@ -88,6 +88,11 @@ export function normalizeProduct(row) {
     author: row.author || "",
     publisher: row.publisher || "",
     isbn: row.isbn || "",
+    sku: row.sku || "",
+    purchase_cost_paise: row.purchase_cost_paise == null ? null : Number(row.purchase_cost_paise),
+    low_stock_threshold: Math.max(0, Number(row.low_stock_threshold) || 5),
+    reserved_stock: Math.max(0, Number(row.reserved_stock) || 0),
+    damaged_stock: Math.max(0, Number(row.damaged_stock) || 0),
     language: row.language || "English",
     pages: Math.max(0, Number(row.pages) || 0),
     edition: row.edition || "",
@@ -192,6 +197,7 @@ export async function computeCartFromDb(body) {
       name: product.name,
       qty,
       price_paise: product.price_paise,
+      purchase_cost_paise: product.purchase_cost_paise,
       weight_grams: product.weight_grams,
     });
   }
@@ -226,6 +232,9 @@ export async function createProduct(input) {
     author: String(input.author || "").trim(),
     publisher: String(input.publisher || "").trim(),
     isbn: String(input.isbn || "").trim(),
+    sku: String(input.sku || "").trim(),
+    purchase_cost_paise: input.purchase_cost_paise == null ? null : Math.max(0, Math.round(Number(input.purchase_cost_paise) || 0)),
+    low_stock_threshold: Math.max(0, Math.round(Number(input.low_stock_threshold) || 5)),
     language: String(input.language || "English").trim(),
     pages: Math.max(0, Math.round(Number(input.pages) || 0)),
     edition: String(input.edition || "").trim(),
@@ -272,6 +281,9 @@ export async function updateProduct(id, patch) {
     "author",
     "publisher",
     "isbn",
+    "sku",
+    "purchase_cost_paise",
+    "low_stock_threshold",
     "language",
     "pages",
     "edition",
@@ -300,9 +312,10 @@ export async function updateProduct(id, patch) {
   if (updates.length != null) updates.length = Math.max(0.1, Number(updates.length));
   if (updates.breadth != null) updates.breadth = Math.max(0.1, Number(updates.breadth));
   if (updates.height != null) updates.height = Math.max(0.1, Number(updates.height));
+  if (updates.purchase_cost_paise != null) updates.purchase_cost_paise = Math.max(0, Math.round(Number(updates.purchase_cost_paise)));
+  if (updates.low_stock_threshold != null) updates.low_stock_threshold = Math.max(0, Math.round(Number(updates.low_stock_threshold)));
 
   if (hasSupabase()) {
-    console.log("[admin/products] supabase payload", { id, ...updates });
     const sb = getServiceClient();
     const { data, error } = await sb.from("products").update(updates).eq("id", id).select("*").single();
     if (error) throw Object.assign(new Error(error.message), { status: 400 });
@@ -354,11 +367,20 @@ export async function deleteProduct(id) {
   return { deleted: true, soft: false };
 }
 
-export async function reduceStock(items) {
+export async function reduceStock(items, orderId = null) {
   for (const item of items) {
     const product = await getProductById(item.productId || item.product_id);
     if (!product) continue;
-    const next = Math.max(0, product.stock - (item.qty || item.quantity || 0));
-    await updateProduct(product.id, { stock: next });
+    const qty = Math.max(0, Math.round(Number(item.qty || item.quantity || 0)));
+    if (!qty) continue;
+    const idempotencyKey = orderId ? `sale-${orderId}-${product.id}` : null;
+    if (hasSupabase()) {
+      const { error } = await getServiceClient().rpc("adjust_inventory", { p_product_id: product.id, p_delta: -qty, p_movement_type: "sale", p_reason: "Paid order", p_order_id: orderId || null, p_idempotency_key: idempotencyKey, p_admin_user_id: null });
+      if (error) throw Object.assign(new Error(error.message), { status: 400 });
+    } else {
+      const next = product.stock - qty;
+      if (next < 0) throw Object.assign(new Error(`Insufficient stock for ${product.name}`), { status: 400 });
+      await updateProduct(product.id, { stock: next });
+    }
   }
 }

@@ -73,7 +73,6 @@ function AdminReviews() {
     setLoading(true);
     try {
       const [e, prods] = await Promise.all([fetchAdminReviews(), fetchAdminProducts()]);
-      console.log("Fetched reviews:", e.reviews);
       setRows(e.reviews || []);
       setProducts(
         (prods.products || []).map((p: { id: string; name: string; slug: string }) => ({

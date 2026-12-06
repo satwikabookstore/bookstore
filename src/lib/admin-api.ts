@@ -34,10 +34,43 @@ export async function fetchAdminMe() {
 export function fetchAdminStats() {
   return adminFetch("/api/admin/stats");
 }
+export function fetchAdminNotifications(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/notifications${qs ? `?${qs}` : ""}`); }
+export function markAdminNotificationRead(id: string) { return adminFetch(`/api/admin/notifications/${id}/read`, { method: "POST", body: "{}" }); }
+export function markAllAdminNotificationsRead() { return adminFetch("/api/admin/notifications/read-all", { method: "POST", body: "{}" }); }
+export function fetchAdminActivityLogs(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/activity-logs${qs ? `?${qs}` : ""}`); }
+export function fetchAdminIntegrationStatus() { return adminFetch("/api/admin/integration-status"); }
+export function fetchAdminIntegrationLogs(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/integration-logs${qs ? `?${qs}` : ""}`); }
+export function fetchAdminSearch(query: string) { return adminFetch(`/api/admin/search?q=${encodeURIComponent(query)}`); }
 
 export function fetchAdminProducts() {
   return adminFetch("/api/admin/products");
 }
+export function fetchAdminInventory() { return adminFetch("/api/admin/inventory"); }
+export function fetchAdminInventoryMovements(productId?: string) { return adminFetch(`/api/admin/inventory/movements${productId ? `?product_id=${encodeURIComponent(productId)}` : ""}`); }
+export function adjustAdminInventory(body: Record<string, unknown>) { return adminFetch("/api/admin/inventory/adjust", { method: "POST", body: JSON.stringify(body) }); }
+export function fetchAdminShipments(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/shipments${qs ? `?${qs}` : ""}`); }
+export function fetchAdminFinance(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/finance${qs ? `?${qs}` : ""}`); }
+export function createFinanceTransaction(body: Record<string, unknown>) { return adminFetch("/api/admin/finance/transactions", { method: "POST", body: JSON.stringify(body) }); }
+export function createFinanceSettlement(body: Record<string, unknown>) { return adminFetch("/api/admin/finance/settlements", { method: "POST", body: JSON.stringify(body) }); }
+export function fetchAdminReturns(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/returns${qs ? `?${qs}` : ""}`); }
+export function fetchAdminReturnsOverview() { return adminFetch("/api/admin/returns/overview"); }
+export function createAdminReturn(body: Record<string, unknown>) { return adminFetch("/api/admin/returns", { method: "POST", body: JSON.stringify(body) }); }
+export function updateAdminReturn(id: string, body: Record<string, unknown>) { return adminFetch(`/api/admin/returns/${id}`, { method: "PATCH", body: JSON.stringify(body) }); }
+export function inspectAdminReturn(id: string, items: unknown[]) { return adminFetch(`/api/admin/returns/${id}/inspect`, { method: "POST", body: JSON.stringify({ items }) }); }
+export function fetchAdminExceptions(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/exceptions${qs ? `?${qs}` : ""}`); }
+export function createAdminException(body: Record<string, unknown>) { return adminFetch("/api/admin/exceptions", { method: "POST", body: JSON.stringify(body) }); }
+export function updateAdminException(id: string, body: Record<string, unknown>) { return adminFetch(`/api/admin/exceptions/${id}`, { method: "PATCH", body: JSON.stringify(body) }); }
+export function recordAdminRefund(body: Record<string, unknown>) { return adminFetch("/api/admin/refunds", { method: "POST", body: JSON.stringify(body) }); }
+export function fetchAdminCustomers(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/customers${qs ? `?${qs}` : ""}`); }
+export function fetchAdminCustomerOverview() { return adminFetch("/api/admin/customers/overview"); }
+export function fetchAdminCustomer(key: string) { return adminFetch(`/api/admin/customers/${encodeURIComponent(key)}`); }
+export function addAdminCustomerNote(key: string, note: string) { return adminFetch(`/api/admin/customers/${encodeURIComponent(key)}/notes`, { method: "POST", body: JSON.stringify({ note }) }); }
+export function fetchAdminMarketingOverview() { return adminFetch("/api/admin/marketing/overview"); }
+export function fetchAdminCampaigns() { return adminFetch("/api/admin/campaigns"); }
+export function createAdminCampaign(body: Record<string, unknown>) { return adminFetch("/api/admin/campaigns", { method: "POST", body: JSON.stringify(body) }); }
+export function updateAdminCampaign(id: string, body: Record<string, unknown>) { return adminFetch(`/api/admin/campaigns/${id}`, { method: "PATCH", body: JSON.stringify(body) }); }
+export function fetchAdminReports(params: Record<string, string | undefined> = {}) { const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const qs = q.toString(); return adminFetch(`/api/admin/reports${qs ? `?${qs}` : ""}`); }
+export async function downloadAdminReportCsv(params: Record<string, string | undefined> = {}) { const token = await getAdminAccessToken(); if (!token) throw new Error("Not authenticated"); const q = new URLSearchParams(); for (const [k, v] of Object.entries(params)) if (v) q.set(k, v); const response = await fetch(apiUrl(`/api/admin/reports/export.csv?${q.toString()}`), { headers: { Authorization: `Bearer ${token}` } }); if (!response.ok) throw new Error("Report export failed"); const blob = await response.blob(); const url = URL.createObjectURL(blob); const a = document.createElement("a"); a.href = url; a.download = "reports.csv"; a.click(); URL.revokeObjectURL(url); }
 
 export function fetchAdminCategories() {
   return adminFetch("/api/admin/categories");
@@ -90,6 +123,7 @@ export function fetchAdminOrders(params: Record<string, string | undefined> = {}
   const qs = q.toString();
   return adminFetch(`/api/admin/orders${qs ? `?${qs}` : ""}`);
 }
+export function bulkAdminOrders(body: Record<string, unknown>) { return adminFetch("/api/admin/orders/bulk", { method: "POST", body: JSON.stringify(body) }); }
 
 export function fetchAdminOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}`);
