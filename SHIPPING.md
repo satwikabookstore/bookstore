@@ -3,7 +3,7 @@
 Configure `SHIPMOZO_PUBLIC_KEY`, `SHIPMOZO_PRIVATE_KEY`, and `SHIPMOZO_WAREHOUSE_ID` as
 server-only environment variables. The base URL defaults to the URL in the supplied guide.
 Apply the shipping migration before enabling this integration.
-
+/
 After successful Razorpay verification, the order appears in Pending. When an admin accepts
 it, the worker pushes it to Shipmozo, rates available couriers, and assigns the lowest-cost
 serviceable option. If the courier API is unavailable, payment still succeeds and the order
