@@ -154,7 +154,10 @@ async function listOrders(config: PublicSupabase, token: string, url: URL) {
   if (workflow === "shipped") params.set("order_status", "in.(shipped,in_transit,out_for_delivery)");
   if (workflow === "delivered") params.set("order_status", "eq.delivered");
   if (workflow === "exceptions") params.set("order_status", "in.(rto,cancelled)");
-  if (paymentGroup === "paid") params.set("payment_status", "in.(paid,advance_paid,cod_collected_pending_remittance,cod_remitted)");
+  // Shipping-stage tabs are authoritative for orders that already have a shipment
+  // workflow state. Older orders may keep payment metadata in the address snapshot
+  // and would otherwise disappear before hydrateOrder() can restore it.
+  if (paymentGroup === "paid" && (!workflow || workflow === "pending")) params.set("payment_status", "in.(paid,advance_paid,cod_collected_pending_remittance,cod_remitted)");
   if (paymentGroup === "prospects") params.set("payment_status", "in.(pending,advance_pending,failed,expired)");
   params.set("limit", String(pageSize)); params.set("offset", String((page - 1) * pageSize));
 

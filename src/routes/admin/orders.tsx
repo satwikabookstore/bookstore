@@ -203,7 +203,8 @@ function AdminOrders() {
       from: from ? new Date(from).toISOString() : undefined,
       to: to ? new Date(`${to}T23:59:59`).toISOString() : undefined,
       page: String(page), page_size: String(pageSize),
-      workflow: isProspects ? undefined : tab, payment_group: isProspects ? "prospects" : "paid",
+      workflow: isProspects ? undefined : tab,
+      payment_group: isProspects || tab === "pending" ? (isProspects ? "prospects" : "paid") : undefined,
     }),
     [q, status, from, to, page, isProspects, tab],
   );

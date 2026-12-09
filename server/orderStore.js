@@ -831,7 +831,10 @@ export async function listOrdersPage({ status, workflow, paymentStatus, paymentG
     if (workflow === "delivered") query = query.eq("order_status", "delivered");
     if (workflow === "exceptions") query = query.in("order_status", ["rto", "cancelled"]);
     if (paymentStatus) query = query.eq("payment_status", String(paymentStatus));
-    if (paymentGroup === "paid") query = query.in("payment_status", ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"]);
+    // Shipping-stage tabs are authoritative for orders that already have a
+    // workflow state. Older orders may keep payment metadata in the address
+    // snapshot, so filtering by the top-level payment_status hides them.
+    if (paymentGroup === "paid" && (!workflow || workflow === "pending")) query = query.in("payment_status", ["paid", "advance_paid", "cod_collected_pending_remittance", "cod_remitted"]);
     if (paymentGroup === "prospects") query = query.in("payment_status", ["pending", "advance_pending", "failed", "expired"]);
     if (paymentMode) query = query.eq("payment_mode", String(paymentMode));
     if (shipmentStatus) query = query.eq("order_status", String(shipmentStatus));
