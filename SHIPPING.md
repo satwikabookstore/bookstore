@@ -42,4 +42,4 @@ Customers see the saved status and tracking link on the Track Order page. The we
 - `POST /api/shipping/webhook` returns HTTP 410.
 - `/api/shipping/rates` returns the store's fixed/free manual estimate without contacting a courier.
 
-Historical carrier fields and old order data are preserved so previous orders remain readable.
+Historical carrier fields and old order data are preserved so previous orders remain readable..
