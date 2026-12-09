@@ -1,6 +1,6 @@
 # Bookstore admin dashboard
 
-The private owner dashboard lives at `/admin`. It provides category and book catalog management alongside the existing order, review, coupon, and settings tools.
+The private owner dashboard lives at `/admin`. It provides category and book catalog management alongside the existing order, review, coupon, and settings tools..
 
 ## Setup
 
