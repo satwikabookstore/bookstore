@@ -13,6 +13,7 @@ import {
   scheduleAdminPickup,
   syncAdminCourierStatus,
   fetchAdminOrders,
+  fetchAdminShipments,
   fetchAdminCourierQuote,
   bulkAdminOrders,
   refundCodAdvance,
@@ -218,6 +219,13 @@ function AdminOrders() {
   const load = async () => {
     setLoading(true);
     try {
+      if (!isProspects && tab === "waiting_to_be_picked") {
+        const data = await fetchAdminShipments({ q: q || undefined, status: "pickup_pending", page: String(page), page_size: String(pageSize) });
+        setOrders((data.shipments || []) as OrderRow[]);
+        setTotalOrders(Number(data.total || (data.shipments || []).length));
+        setSelectedIds(new Set());
+        return;
+      }
       const data = await fetchAdminOrders(filters);
       setOrders(data.orders || []);
       setTotalOrders(Number(data.total || (data.orders || []).length));
