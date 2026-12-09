@@ -556,7 +556,12 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   }
 
   if (path === "/api/admin/shipments" && method === "GET") {
-    const orders = await listOrders(config, token, url);
+    // Shipment status is a normalized value (for example, pickup_pending),
+    // while orders store the raw workflow status (packed/waiting_to_be_picked).
+    // Do not pass shipment-only filters into the raw order query.
+    const orderUrl = new URL(url);
+    for (const key of ["status", "courier", "page", "page_size"]) orderUrl.searchParams.delete(key);
+    const orders = await listOrders(config, token, orderUrl);
     if (!orders.ok) return json({ ok: false, error: errorMessage(orders.data, "Could not load shipments") }, 502);
     const all = (Array.isArray(orders.data) ? orders.data : []).filter((order) => order.shipmozo_order_id || order.awb || order.tracking_number || ["waiting_to_be_packed", "packed", "waiting_to_be_picked", "picked", "shipped", "in_transit", "out_for_delivery", "delivered"].includes(String(order.order_status)));
     const normalize = (order: OrderRow) => { const raw = String(order.order_status); if (["cancelled", "rto"].includes(raw)) return "exception"; if (raw === "delivered") return "delivered"; if (raw === "out_for_delivery") return "out_for_delivery"; if (["picked", "shipped", "in_transit"].includes(raw)) return "in_transit"; if (["packed", "waiting_to_be_picked"].includes(raw)) return "pickup_pending"; if (raw === "waiting_to_be_packed") return "ready_to_dispatch"; return "unassigned"; };
