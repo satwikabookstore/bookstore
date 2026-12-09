@@ -231,7 +231,6 @@ function AdminBooks() {
         lengths: [],
       };
       if (editingId) {
-        delete (body as Record<string, unknown>).stock;
         await updateAdminProduct(editingId, body);
         toast.success("Book updated");
       } else {
