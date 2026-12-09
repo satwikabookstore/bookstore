@@ -36,7 +36,7 @@ status. The checkout does not depend on the courier API being available.
 
 Customers see the saved status and tracking link on the Track Order page. The website does not contact the courier when that page opens.
 
-## Disabled endpoints
+## Disabled endpoints..
 
 - `POST /api/admin/orders/:id/ship` returns HTTP 410.
 - `POST /api/shipping/webhook` returns HTTP 410.
