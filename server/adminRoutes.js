@@ -397,7 +397,7 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
     if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(order.payment_status)) {
       return res.status(400).json({ ok: false, error: "Payment must be confirmed before accepting" });
     }
-    if (order.shipmozo_order_id || order.awb || order.order_status === "waiting_to_be_packed") {
+    if (order.awb || order.order_status === "waiting_to_be_packed") {
       return res.json({ ok: true, order, alreadyAccepted: true });
     }
     const shipment = await acceptShipmozo(order, req.body?.courier_id == null ? undefined : Number(req.body.courier_id));
@@ -417,7 +417,9 @@ adminRouter.get("/orders/:id/couriers", async (req, res) => {
     if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(order.payment_status)) {
       return res.status(400).json({ ok: false, error: "Payment must be confirmed before calculating courier rates" });
     }
-    return res.json({ ok: true, ...(await quoteShipmozo(order)) });
+    const quote = await quoteShipmozo(order);
+    if (!order.shipmozo_order_id && quote.shipmozo_order_id) await updateOrderAdmin(order.id, { shipmozo_order_id: quote.shipmozo_order_id });
+    return res.json({ ok: true, ...quote });
   } catch (err) {
     return res.status(err.status || 502).json({ ok: false, error: err.message || "Could not calculate courier rates" });
   }

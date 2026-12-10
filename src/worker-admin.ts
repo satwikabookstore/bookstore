@@ -872,7 +872,7 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) {
         return json({ ok: false, error: "Payment must be confirmed before shipping" }, 400);
       }
-      if (source.shipmozo_order_id || source.awb || String(source.order_status) === "waiting_to_be_packed") {
+      if (source.awb || String(source.order_status) === "waiting_to_be_packed") {
         return json({ ok: true, order: hydrateOrder(source), alreadyAccepted: true });
       }
       try {
@@ -898,7 +898,13 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
       if (!loaded.ok || !source) return json({ ok: false, error: errorMessage(loaded.data, "Could not load order") }, 502);
       if (!["paid", "advance_paid", "cod_collected_pending_remittance"].includes(String(source.payment_status))) return json({ ok: false, error: "Payment must be confirmed before calculating courier rates" }, 400);
-      try { return json({ ok: true, ...(await quoteShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder)) }); }
+      try {
+        const quote = await quoteShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder);
+        if (!source.shipmozo_order_id && quote.shipmozo_order_id) {
+          await rest(config, token, `orders?id=eq.${id}`, { method: "PATCH", body: JSON.stringify({ shipmozo_order_id: quote.shipmozo_order_id }) });
+        }
+        return json({ ok: true, ...quote });
+      }
       catch (error) { return json({ ok: false, error: error instanceof Error ? error.message : "Could not calculate courier rates" }, 502); }
     }
     if (action === "cancel" && method === "POST") {

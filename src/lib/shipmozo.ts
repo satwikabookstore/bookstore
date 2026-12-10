@@ -96,13 +96,6 @@ function courierCost(option: Row) {
 // Shipmozo's rate calculator validates order_id as a numeric merchant
 // reference. The storefront order number (for example SN-1907D6) is a
 // display identifier and is valid for push-order, but not for this endpoint.
-function rateOrderId(order: ShipmozoOrder) {
-  const source = String(order.order_number || addressOf(order).order_number || order.id || "order");
-  let hash = 0;
-  for (const char of source) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_000_000_000;
-  return hash || 1;
-}
-
 function shipmentDimensions(order: ShipmozoOrder) {
   const items = order.order_items || [];
   let weight = 0; let length = 0; let width = 0; let height = 0;
@@ -124,11 +117,18 @@ function ratePayload(order: ShipmozoOrder, id: string, pickupPincode: string) {
 
 export async function quoteShipment(env: unknown, order: ShipmozoOrder) {
   const settings = config(env); if (!settings?.pickupPincode) throw new Error("SHIPMOZO_PICKUP_PINCODE is not configured");
+  if (!settings.warehouseId) throw new Error("SHIPMOZO_WAREHOUSE_ID is not configured");
   const delivery = pin(addressOf(order).postal || addressOf(order).pincode); if (!delivery) throw new Error("Delivery pincode is missing or invalid");
   const dimensions = shipmentDimensions(order);
-  const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, rateOrderId(order), settings.pickupPincode)) });
+  let shipmozoOrderId = String(order.shipmozo_order_id || "");
+  if (!shipmozoOrderId) {
+    const pushed = await request(env, "/push-order", { method: "POST", body: JSON.stringify(pushPayload(order, settings.warehouseId)) });
+    shipmozoOrderId = String(((pushed.data || {}) as Row).order_id || "");
+  }
+  if (!shipmozoOrderId) throw new Error("Shipmozo did not return a draft order id");
+  const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, shipmozoOrderId, settings.pickupPincode)) });
   const couriers = optionsFrom(rate.data).filter((option) => courierId(option) > 0 && option.available !== false && option.serviceable !== false).map((option) => ({ ...option, courier_id: courierId(option), courier_name: String(option.courier_company || option.courier_company_service || option.courier || option.name || `Courier ${courierId(option)}`), cost: courierCost(option), available: true })).sort((a, b) => a.cost - b.cost);
-  return { pickup_pincode: settings.pickupPincode, delivery_pincode: String(delivery), dimensions, couriers };
+  return { pickup_pincode: settings.pickupPincode, delivery_pincode: String(delivery), dimensions, couriers, shipmozo_order_id: shipmozoOrderId };
 }
 
 /** Push an accepted order, choose the cheapest available courier, and assign it. */
@@ -136,9 +136,14 @@ export async function acceptShipment(env: unknown, order: ShipmozoOrder, preferr
   const settings = config(env);
   if (!settings?.warehouseId) throw new Error("SHIPMOZO_WAREHOUSE_ID is not configured");
   if (!settings.pickupPincode) throw new Error("SHIPMOZO_PICKUP_PINCODE is not configured");
-  const pushed = await request(env, "/push-order", { method: "POST", body: JSON.stringify(pushPayload(order, settings.warehouseId)) });
-  const pushedData = (pushed.data || {}) as Row;
-  const shipmozoOrderId = String(pushedData.order_id || publicOrderId(order));
+  let pushedData: Row = {};
+  let shipmozoOrderId = String(order.shipmozo_order_id || "");
+  if (!shipmozoOrderId) {
+    const pushed = await request(env, "/push-order", { method: "POST", body: JSON.stringify(pushPayload(order, settings.warehouseId)) });
+    pushedData = (pushed.data || {}) as Row;
+    shipmozoOrderId = String(pushedData.order_id || "");
+  }
+  if (!shipmozoOrderId) throw new Error("Shipmozo did not return an order id");
   let selected: Row | null = null;
   try {
       const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify({
