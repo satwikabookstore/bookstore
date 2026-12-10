@@ -65,6 +65,13 @@ function options(value) {
 function courierId(option) { return Number(option.courier_id || option.courier_company_id || option.id || 0); }
 function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost"].map((key) => Number(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
 
+function rateOrderId(order) {
+  const source = String(order.order_number || addressOf(order).order_number || order.id || "order");
+  let hash = 0;
+  for (const char of source) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_000_000_000;
+  return String(hash || 1).padStart(10, "0");
+}
+
 function shipmentDimensions(order) {
   const items = order.order_items || order.items || [];
   let weight = 0;
@@ -115,7 +122,7 @@ export async function quoteShipmozo(order) {
   const pickup = pin(config.pickupPincode);
   const delivery = pin(addressOf(order).postal || addressOf(order).pincode);
   if (!delivery) throw Object.assign(new Error("Delivery pincode is missing or invalid"), { status: 400 });
-  const rate = await request("/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, publicOrderId(order), config.pickupPincode)) });
+  const rate = await request("/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, rateOrderId(order), config.pickupPincode)) });
   return normalizeRates(rate, dimensions, pickup, delivery);
 }
 

@@ -93,6 +93,16 @@ function courierCost(option: Row) {
   return Number.POSITIVE_INFINITY;
 }
 
+// Shipmozo's rate calculator validates order_id as a numeric merchant
+// reference. The storefront order number (for example SN-1907D6) is a
+// display identifier and is valid for push-order, but not for this endpoint.
+function rateOrderId(order: ShipmozoOrder) {
+  const source = String(order.order_number || addressOf(order).order_number || order.id || "order");
+  let hash = 0;
+  for (const char of source) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_000_000_000;
+  return String(hash || 1).padStart(10, "0");
+}
+
 function shipmentDimensions(order: ShipmozoOrder) {
   const items = order.order_items || [];
   let weight = 0; let length = 0; let width = 0; let height = 0;
@@ -116,7 +126,7 @@ export async function quoteShipment(env: unknown, order: ShipmozoOrder) {
   const settings = config(env); if (!settings?.pickupPincode) throw new Error("SHIPMOZO_PICKUP_PINCODE is not configured");
   const delivery = pin(addressOf(order).postal || addressOf(order).pincode); if (!delivery) throw new Error("Delivery pincode is missing or invalid");
   const dimensions = shipmentDimensions(order);
-  const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, publicOrderId(order), settings.pickupPincode)) });
+  const rate = await request(env, "/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, rateOrderId(order), settings.pickupPincode)) });
   const couriers = optionsFrom(rate.data).filter((option) => courierId(option) > 0 && option.available !== false && option.serviceable !== false).map((option) => ({ ...option, courier_id: courierId(option), courier_name: String(option.courier_company || option.courier_company_service || option.courier || option.name || `Courier ${courierId(option)}`), cost: courierCost(option), available: true })).sort((a, b) => a.cost - b.cost);
   return { pickup_pincode: settings.pickupPincode, delivery_pincode: String(delivery), dimensions, couriers };
 }
