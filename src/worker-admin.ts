@@ -779,9 +779,20 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   }
 
   const orderAction = path.match(/^\/api\/admin\/orders\/([^/]+)(?:\/(accept|couriers|pack|schedule|label|track|cancel|ship|cod-remit|refund-advance))?$/);
-  const orderId = orderAction?.[1];
-  if (orderId && isUuid(orderId)) {
-    const id = orderId;
+  const routeOrderId = orderAction?.[1] ? decodeURIComponent(orderAction[1]) : "";
+  if (routeOrderId && (isUuid(routeOrderId) || /^[A-Za-z0-9_-]+$/.test(routeOrderId))) {
+    let id = routeOrderId;
+    if (!isUuid(id)) {
+      const byOrderNumber = await rest(config, token, `orders?order_number=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+      const match = Array.isArray(byOrderNumber.data) ? byOrderNumber.data[0] as { id?: string } | undefined : undefined;
+      if (match?.id && isUuid(String(match.id))) id = String(match.id);
+      else {
+        const byAddressNumber = await rest(config, token, `orders?address->>order_number=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+        const addressMatch = Array.isArray(byAddressNumber.data) ? byAddressNumber.data[0] as { id?: string } | undefined : undefined;
+        if (addressMatch?.id && isUuid(String(addressMatch.id))) id = String(addressMatch.id);
+      }
+    }
+    if (!isUuid(id)) return json({ ok: false, error: "Order not found" }, 404);
     const action = orderAction[2];
     if (!action && method === "GET") {
       const result = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`);
