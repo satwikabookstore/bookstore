@@ -85,9 +85,24 @@ function optionsFrom(value: unknown): Row[] {
   return [];
 }
 function courierId(option: Row) { return Number(option.courier_id ?? option.courier_company_id ?? option.id ?? 0); }
+function numeric(value: unknown): number {
+  if (typeof value === "number") return value;
+  if (typeof value === "string") {
+    const parsed = Number(value.replace(/[^0-9.-]/g, ""));
+    return Number.isFinite(parsed) ? parsed : Number.NaN;
+  }
+  if (value && typeof value === "object") {
+    const row = value as Row;
+    for (const key of ["amount", "total", "value", "charge", "price"]) {
+      const parsed = numeric(row[key]);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
+  return Number.NaN;
+}
 function courierCost(option: Row) {
-  for (const key of ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost"]) {
-    const value = Number(option[key]);
+  for (const key of ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "charges", "pricing"]) {
+    const value = numeric(option[key]);
     if (Number.isFinite(value)) return value;
   }
   return Number.POSITIVE_INFINITY;

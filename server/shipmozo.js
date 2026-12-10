@@ -63,7 +63,13 @@ function options(value) {
   return [];
 }
 function courierId(option) { return Number(option.courier_id || option.courier_company_id || option.id || 0); }
-function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost"].map((key) => Number(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
+function numeric(value) {
+  if (typeof value === "number") return value;
+  if (typeof value === "string") { const parsed = Number(value.replace(/[^0-9.-]/g, "")); return Number.isFinite(parsed) ? parsed : Number.NaN; }
+  if (value && typeof value === "object") for (const key of ["amount", "total", "value", "charge", "price"]) { const parsed = numeric(value[key]); if (Number.isFinite(parsed)) return parsed; }
+  return Number.NaN;
+}
+function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "charges", "pricing"].map((key) => numeric(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
 
 function shipmentDimensions(order) {
   const items = order.order_items || order.items || [];
