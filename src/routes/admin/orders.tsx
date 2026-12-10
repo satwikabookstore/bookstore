@@ -437,7 +437,7 @@ function AdminOrders() {
               <th className="p-3">Total</th>
               <th className="p-3">Payment</th>
               <th className="p-3">Status</th>
-              <th className="p-3">Tracking</th>
+              <th className="p-3">Courier</th>
               <th className="p-3">Actions</th>
             </tr>
           </thead>
@@ -492,7 +492,9 @@ function AdminOrders() {
                     {o.order_status.replace(/_/g, " ")}
                   </span>
                 </td>
-                <td className="p-3 font-mono text-xs">{o.tracking_number || o.awb || "—"}</td>
+                <td className="p-3">
+                  {o.courier ? <>{o.courier}{o.courier_cost != null ? ` (₹${Number(o.courier_cost).toFixed(2)})` : ""}</> : "Not assigned"}
+                </td>
                 <td className="p-3" onClick={(event) => event.stopPropagation()}>
                   <div className="flex min-w-[190px] items-center gap-2">
                     {!isProspects && workflowTabOf(o) === "pending" && (
