@@ -122,7 +122,7 @@ export async function quoteShipment(env: unknown, order: ShipmozoOrder) {
 }
 
 /** Push an accepted order, choose the cheapest available courier, and assign it. */
-export async function acceptShipment(env: unknown, order: ShipmozoOrder) {
+export async function acceptShipment(env: unknown, order: ShipmozoOrder, preferredCourierId?: number) {
   const settings = config(env);
   if (!settings?.warehouseId) throw new Error("SHIPMOZO_WAREHOUSE_ID is not configured");
   if (!settings.pickupPincode) throw new Error("SHIPMOZO_PICKUP_PINCODE is not configured");
@@ -135,9 +135,10 @@ export async function acceptShipment(env: unknown, order: ShipmozoOrder) {
         ...ratePayload(order, shipmozoOrderId, settings.pickupPincode),
       }) });
       const options = optionsFrom(rate.data).filter((option) => courierId(option) > 0 && option.available !== false && option.serviceable !== false);
-      selected = options.sort((a, b) => courierCost(a) - courierCost(b))[0] || null;
+      const available = options.sort((a, b) => courierCost(a) - courierCost(b));
+      selected = preferredCourierId == null ? available[0] || null : available.find((option) => courierId(option) === preferredCourierId) || null;
   } catch (error) { throw new Error(error instanceof Error ? `Could not calculate courier rates: ${error.message}` : "Could not calculate courier rates"); }
-  if (!selected) throw new Error("No serviceable courier rate was returned for this pincode");
+  if (!selected) throw new Error(preferredCourierId == null ? "No serviceable courier rate was returned for this pincode" : "Selected courier is not available for this shipment");
   const response = await request(env, "/assign-courier", { method: "POST", body: JSON.stringify({ order_id: shipmozoOrderId, courier_id: courierId(selected) }) });
   const assigned = (response.data || {}) as Row;
   return {

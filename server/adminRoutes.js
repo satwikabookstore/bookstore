@@ -400,7 +400,7 @@ adminRouter.post("/orders/:id/accept", async (req, res) => {
     if (order.shipmozo_order_id || order.awb || order.order_status === "waiting_to_be_packed") {
       return res.json({ ok: true, order, alreadyAccepted: true });
     }
-    const shipment = await acceptShipmozo(order);
+    const shipment = await acceptShipmozo(order, req.body?.courier_id == null ? undefined : Number(req.body.courier_id));
     const updated = await updateOrderAdmin(req.params.id, { ...shipment, accepted_at: new Date().toISOString() });
     await recordActivity({ admin_user_id: req.admin?.id || null, action: "order.accepted", entity_type: "order", entity_id: req.params.id, updated_value: { courier: updated.courier || null, awb: updated.awb || null } });
     return res.json({ ok: true, order: updated });

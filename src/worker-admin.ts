@@ -863,7 +863,9 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
         return json({ ok: true, order: hydrateOrder(source), alreadyAccepted: true });
       }
       try {
-        const shipment = await acceptShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder);
+        const input = await readBody(request);
+        const requestedCourierId = input.courier_id == null ? undefined : Number(input.courier_id);
+        const shipment = await acceptShipment(runtimeEnv(), hydrateOrder(source) as ShipmozoOrder, requestedCourierId);
         const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
           method: "PATCH",
           headers: { Prefer: "return=representation" },

@@ -185,6 +185,7 @@ function AdminOrders() {
   const [labelPreview, setLabelPreview] = useState("");
   const [labelLoading, setLabelLoading] = useState(false);
   const [acceptingId, setAcceptingId] = useState<string | null>(null);
+  const [assigningCourierId, setAssigningCourierId] = useState<number | null>(null);
   const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
   const [courierQuoteLoading, setCourierQuoteLoading] = useState(false);
   const [from, setFrom] = useState("");
@@ -280,12 +281,14 @@ function AdminOrders() {
     }
   };
 
-  const acceptOrder = async (id: string) => {
+  const acceptOrder = async (id: string, courierId?: number) => {
     setAcceptingId(id);
+    setAssigningCourierId(courierId ?? null);
     try {
-      await applyAction(acceptAdminOrder(id), "Order accepted and courier assigned");
+      await applyAction(acceptAdminOrder(id, courierId), courierId == null ? "Order accepted and lowest-cost courier assigned" : "Selected courier assigned");
     } finally {
       setAcceptingId(null);
+      setAssigningCourierId(null);
     }
   };
 
@@ -642,7 +645,7 @@ function AdminOrders() {
                       </div>
                       {courierQuoteLoading ? <p className="text-xs text-muted-foreground">Checking all couriers and package dimensions…</p> : courierQuote ? <>
                         <p className="text-xs text-muted-foreground">Package: {courierQuote.dimensions.weight_grams} g · {courierQuote.dimensions.length} × {courierQuote.dimensions.width} × {courierQuote.dimensions.height} cm (all books and quantities)</p>
-                        {courierQuote.couriers.length === 0 ? <p className="text-xs text-red-700">No courier is serviceable for this route and package size.</p> : <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Courier</th><th className="py-2">Estimated cost</th><th className="py-2">Service</th></tr></thead><tbody>{courierQuote.couriers.map((courier) => <tr key={courier.courier_id} className="border-b last:border-0"><td className="py-2 font-semibold">{courier.courier_name}</td><td className="py-2">{Number.isFinite(courier.cost) ? `₹${Number(courier.cost).toFixed(2)}` : "Unavailable"}</td><td className="py-2 text-emerald-700">Available</td></tr>)}</tbody></table></div>}
+                        {courierQuote.couriers.length === 0 ? <p className="text-xs text-red-700">No courier is serviceable for this route and package size.</p> : <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Courier</th><th className="py-2">Estimated cost</th><th className="py-2">Service</th><th className="py-2 text-right">Action</th></tr></thead><tbody>{courierQuote.couriers.map((courier, index) => <tr key={courier.courier_id} className="border-b last:border-0"><td className="py-2 font-semibold">{courier.courier_name}{index === 0 && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">Lowest</span>}</td><td className="py-2">{Number.isFinite(courier.cost) ? `₹${Number(courier.cost).toFixed(2)}` : "Unavailable"}</td><td className="py-2 text-emerald-700">Available</td><td className="py-2 text-right"><Button type="button" size="sm" variant={index === 0 ? "ink" : "outline"} disabled={acceptingId !== null} onClick={() => void acceptOrder(selected.id, courier.courier_id)}>{assigningCourierId === courier.courier_id ? "Assigning…" : "Assign"}</Button></td></tr>)}</tbody></table></div>}
                       </> : null}
                     </div>
                   )}

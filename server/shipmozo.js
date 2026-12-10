@@ -119,15 +119,16 @@ export async function quoteShipmozo(order) {
   return normalizeRates(rate, dimensions, pickup, delivery);
 }
 
-export async function acceptShipmozo(order) {
+export async function acceptShipmozo(order, preferredCourierId) {
   const config = settings();
   const pushed = await request("/push-order", { method: "POST", body: JSON.stringify(payload(order, config.warehouseId)) });
   const pushedData = pushed.data || {};
   const shipmozoOrderId = String(pushedData.order_id || publicOrderId(order));
   let selected = null;
   const rate = await request("/rate-calculator", { method: "POST", body: JSON.stringify(ratePayload(order, shipmozoOrderId, config.pickupPincode)) });
-  selected = options(rate.data).filter((item) => courierId(item) > 0 && item.available !== false && item.serviceable !== false).sort((a, b) => cost(a) - cost(b))[0] || null;
-  if (!selected) throw Object.assign(new Error("No serviceable courier rate was returned for this pincode"), { status: 400 });
+  const available = options(rate.data).filter((item) => courierId(item) > 0 && item.available !== false && item.serviceable !== false).sort((a, b) => cost(a) - cost(b));
+  selected = preferredCourierId == null ? available[0] || null : available.find((item) => courierId(item) === preferredCourierId) || null;
+  if (!selected) throw Object.assign(new Error(preferredCourierId == null ? "No serviceable courier rate was returned for this pincode" : "Selected courier is not available for this shipment"), { status: 400 });
   const assigned = (await request("/assign-courier", { method: "POST", body: JSON.stringify({ order_id: shipmozoOrderId, courier_id: courierId(selected) }) })).data || {};
   return { shipmozo_order_id: shipmozoOrderId, shipmozo_reference_id: String(pushedData.reference_id || shipmozoOrderId), courier_id: courierId(selected || assigned) || null, courier_cost: selected ? cost(selected) : null, awb: assigned.awb_number || null, tracking_number: assigned.awb_number || null, courier: assigned.courier_company || assigned.courier_company_service || assigned.courier || selected?.courier || null, lr_number: assigned.lr_number || null, order_status: "waiting_to_be_packed" };
 }
