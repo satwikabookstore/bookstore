@@ -189,6 +189,7 @@ function AdminOrders() {
   const [assigningCourierId, setAssigningCourierId] = useState<number | null>(null);
   const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
   const [courierQuoteLoading, setCourierQuoteLoading] = useState(false);
+  const [expectedCouriers, setExpectedCouriers] = useState<Record<string, { name: string; cost: number }>>({});
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -231,6 +232,7 @@ function AdminOrders() {
       const data = await fetchAdminOrders(filters);
       setOrders(data.orders || []);
       setTotalOrders(Number(data.total || (data.orders || []).length));
+      setExpectedCouriers({});
       setSelectedIds(new Set());
     } catch (e) {
       toast.error(e instanceof Error ? e.message : "Failed to load orders");
@@ -246,6 +248,28 @@ function AdminOrders() {
   useEffect(() => {
     setPage(1);
   }, [isProspects, tab]);
+
+  useEffect(() => {
+    if (isProspects || tab !== "pending" || orders.length === 0) {
+      setExpectedCouriers({});
+      return;
+    }
+    let active = true;
+    const loadExpectedCouriers = async () => {
+      const entries = await Promise.all(orders.filter((order) => !order.courier).map(async (order) => {
+        try {
+          const quote = await fetchAdminCourierQuote(order.id, orderNumberOf(order)) as CourierQuote;
+          const lowest = quote.couriers?.[0];
+          return lowest ? [order.id, { name: lowest.courier_name, cost: Number(lowest.cost) }] as const : null;
+        } catch {
+          return null;
+        }
+      }));
+      if (active) setExpectedCouriers(Object.fromEntries(entries.filter((entry): entry is readonly [string, { name: string; cost: number }] => Boolean(entry))));
+    };
+    void loadExpectedCouriers();
+    return () => { active = false; };
+  }, [isProspects, tab, orders]);
 
   const toggleSelected = (id: string) => setSelectedIds((current) => { const next = new Set(current); if (next.has(id)) next.delete(id); else next.add(id); return next; });
   const selectCurrentPage = () => setSelectedIds((current) => { const next = new Set(current); if (selectedOnPage.length === pageIds.length) pageIds.forEach((id) => next.delete(id)); else pageIds.forEach((id) => next.add(id)); return next; });
@@ -493,7 +517,7 @@ function AdminOrders() {
                   </span>
                 </td>
                 <td className="p-3">
-                  {o.courier ? <>{o.courier}{o.courier_cost != null ? ` (₹${Number(o.courier_cost).toFixed(2)})` : ""}</> : "Not assigned"}
+                  {o.courier ? <>{o.courier}{o.courier_cost != null ? ` (₹${Number(o.courier_cost).toFixed(2)})` : ""}</> : expectedCouriers[o.id] ? <><span className="font-medium">{expectedCouriers[o.id].name}</span><span className="block text-xs text-muted-foreground">Expected · ₹{expectedCouriers[o.id].cost.toFixed(2)}</span></> : "Calculating…"}
                 </td>
                 <td className="p-3" onClick={(event) => event.stopPropagation()}>
                   <div className="flex min-w-[190px] items-center gap-2">
