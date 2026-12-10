@@ -189,7 +189,7 @@ function AdminOrders() {
   const [assigningCourierId, setAssigningCourierId] = useState<number | null>(null);
   const [courierQuote, setCourierQuote] = useState<CourierQuote | null>(null);
   const [courierQuoteLoading, setCourierQuoteLoading] = useState(false);
-  const [expectedCouriers, setExpectedCouriers] = useState<Record<string, { name: string; cost: number }>>({});
+  const [expectedCouriers, setExpectedCouriers] = useState<Record<string, { id: number; name: string; cost: number; weight: number }>>({});
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
   const [page, setPage] = useState(1);
@@ -260,12 +260,12 @@ function AdminOrders() {
         try {
           const quote = await fetchAdminCourierQuote(order.id, orderNumberOf(order)) as CourierQuote;
           const lowest = quote.couriers?.[0];
-          return lowest ? [order.id, { name: lowest.courier_name, cost: Number(lowest.cost) }] as const : null;
+          return lowest ? [order.id, { id: Number(lowest.courier_id), name: lowest.courier_name, cost: Number(lowest.cost), weight: Number(quote.dimensions?.weight_grams || 0) }] as const : null;
         } catch {
           return null;
         }
       }));
-      if (active) setExpectedCouriers(Object.fromEntries(entries.filter((entry): entry is readonly [string, { name: string; cost: number }] => Boolean(entry))));
+      if (active) setExpectedCouriers(Object.fromEntries(entries.filter((entry): entry is readonly [string, { id: number; name: string; cost: number; weight: number }] => Boolean(entry))));
     };
     void loadExpectedCouriers();
     return () => { active = false; };
@@ -517,7 +517,7 @@ function AdminOrders() {
                   </span>
                 </td>
                 <td className="p-3">
-                  {o.courier ? <>{o.courier}{o.courier_cost != null ? ` (₹${Number(o.courier_cost).toFixed(2)})` : ""}</> : expectedCouriers[o.id] ? <><span className="font-medium">{expectedCouriers[o.id].name}</span><span className="block text-xs text-muted-foreground">Expected · ₹{expectedCouriers[o.id].cost.toFixed(2)}</span></> : "Calculating…"}
+                  {o.courier ? <>{o.courier}{o.courier_cost != null ? ` (₹${Number(o.courier_cost).toFixed(2)})` : ""}</> : expectedCouriers[o.id] ? <><span className="font-medium">{expectedCouriers[o.id].name}</span><span className="block text-xs text-muted-foreground">Auto for {expectedCouriers[o.id].weight}g · ₹{expectedCouriers[o.id].cost.toFixed(2)}</span></> : "Calculating…"}
                 </td>
                 <td className="p-3" onClick={(event) => event.stopPropagation()}>
                   <div className="flex min-w-[190px] items-center gap-2">
@@ -527,7 +527,7 @@ function AdminOrders() {
                         variant="ink"
                         size="sm"
                         disabled={acceptingId !== null}
-                        onClick={() => void acceptOrder(o.id)}
+                        onClick={() => void acceptOrder(o.id, expectedCouriers[o.id]?.id)}
                       >
                         {acceptingId === o.id ? (
                           <><span className="inline-block size-3 animate-spin rounded-full border-2 border-current border-t-transparent" /> Assigning…</>
@@ -672,7 +672,7 @@ function AdminOrders() {
                       </div>
                       {courierQuoteLoading ? <p className="text-xs text-muted-foreground">Checking all couriers and package dimensions…</p> : courierQuote ? <>
                         <p className="text-xs text-muted-foreground">Package: {courierQuote.dimensions.weight_grams} g · {courierQuote.dimensions.length} × {courierQuote.dimensions.width} × {courierQuote.dimensions.height} cm (all books and quantities)</p>
-                        {courierQuote.couriers.length === 0 ? <p className="text-xs text-red-700">No courier is serviceable for this route and package size.</p> : <div className="overflow-x-auto"><table className="w-full text-xs"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Courier</th><th className="py-2">Estimated cost</th><th className="py-2">Service</th><th className="py-2 text-right">Action</th></tr></thead><tbody>{courierQuote.couriers.map((courier, index) => <tr key={courier.courier_id} className="border-b last:border-0"><td className="py-2 font-semibold">{courier.courier_name}{index === 0 && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">Lowest</span>}</td><td className="py-2">{Number.isFinite(courier.cost) ? `₹${Number(courier.cost).toFixed(2)}` : "Unavailable"}</td><td className="py-2 text-emerald-700">Available</td><td className="py-2 text-right"><Button type="button" size="sm" variant={index === 0 ? "ink" : "outline"} disabled={acceptingId !== null} onClick={() => void acceptOrder(selected.id, courier.courier_id)}>{assigningCourierId === courier.courier_id ? "Assigning…" : "Assign"}</Button></td></tr>)}</tbody></table></div>}
+                        {courierQuote.couriers.length === 0 ? <p className="text-xs text-red-700">No courier is serviceable for this route and package size.</p> : <div className="overflow-x-auto"><p className="mb-2 text-xs font-semibold text-primary">Auto-assignment selects the lowest available rate for this {courierQuote.dimensions.weight_grams}g package.</p><table className="w-full text-xs"><thead><tr className="border-b text-left text-muted-foreground"><th className="py-2">Courier</th><th className="py-2">Estimated cost</th><th className="py-2">Service</th><th className="py-2 text-right">Action</th></tr></thead><tbody>{courierQuote.couriers.map((courier, index) => <tr key={courier.courier_id} className="border-b last:border-0"><td className="py-2 font-semibold">{courier.courier_name}{index === 0 && <span className="ml-2 rounded-full bg-emerald-100 px-2 py-1 text-[10px] font-bold text-emerald-800">Lowest</span>}</td><td className="py-2">{Number.isFinite(courier.cost) ? `₹${Number(courier.cost).toFixed(2)}` : "Unavailable"}</td><td className="py-2 text-emerald-700">Available</td><td className="py-2 text-right"><Button type="button" size="sm" variant={index === 0 ? "ink" : "outline"} disabled={acceptingId !== null} onClick={() => void acceptOrder(selected.id, courier.courier_id)}>{assigningCourierId === courier.courier_id ? "Assigning…" : "Assign"}</Button></td></tr>)}</tbody></table></div>}
                       </> : null}
                     </div>
                   )}
