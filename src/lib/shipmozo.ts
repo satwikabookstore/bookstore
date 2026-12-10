@@ -100,7 +100,7 @@ function rateOrderId(order: ShipmozoOrder) {
   const source = String(order.order_number || addressOf(order).order_number || order.id || "order");
   let hash = 0;
   for (const char of source) hash = (hash * 31 + char.charCodeAt(0)) % 1_000_000_000_000;
-  return String(hash || 1).padStart(10, "0");
+  return hash || 1;
 }
 
 function shipmentDimensions(order: ShipmozoOrder) {
