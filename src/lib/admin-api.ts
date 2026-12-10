@@ -133,10 +133,14 @@ export function updateAdminOrder(id: string, body: Record<string, unknown>) {
   return adminFetch(`/api/admin/orders/${id}`, { method: "PATCH", body: JSON.stringify(body) });
 }
 
-export function acceptAdminOrder(id: string, courierId?: number) {
-  return adminFetch(`/api/admin/orders/${id}/accept`, { method: "POST", body: JSON.stringify(courierId == null ? {} : { courier_id: courierId }) });
+export function acceptAdminOrder(id: string, courierId?: number, orderNumber?: string | null) {
+  const params = orderNumber ? `?order_number=${encodeURIComponent(orderNumber)}` : "";
+  return adminFetch(`/api/admin/orders/${id}/accept${params}`, { method: "POST", body: JSON.stringify(courierId == null ? {} : { courier_id: courierId }) });
 }
-export function fetchAdminCourierQuote(id: string) { return adminFetch(`/api/admin/orders/${id}/couriers`); }
+export function fetchAdminCourierQuote(id: string, orderNumber?: string | null) {
+  const params = orderNumber ? `?order_number=${encodeURIComponent(orderNumber)}` : "";
+  return adminFetch(`/api/admin/orders/${id}/couriers${params}`);
+}
 
 export function cancelAdminOrder(id: string) {
   return adminFetch(`/api/admin/orders/${id}/cancel`, { method: "POST", body: "{}" });

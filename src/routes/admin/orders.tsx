@@ -33,6 +33,7 @@ export const Route = createFileRoute("/admin/orders")({
 
 type OrderRow = {
   id: string;
+  order_number?: string | null;
   customer_name: string;
   phone: string;
   email: string;
@@ -285,7 +286,7 @@ function AdminOrders() {
     setAcceptingId(id);
     setAssigningCourierId(courierId ?? null);
     try {
-      await applyAction(acceptAdminOrder(id, courierId), courierId == null ? "Order accepted and lowest-cost courier assigned" : "Selected courier assigned");
+      await applyAction(acceptAdminOrder(id, courierId, selected ? orderNumberOf(selected) : null), courierId == null ? "Order accepted and lowest-cost courier assigned" : "Selected courier assigned");
     } finally {
       setAcceptingId(null);
       setAssigningCourierId(null);
@@ -344,7 +345,7 @@ function AdminOrders() {
   useEffect(() => {
     if (!selected || selected.order_status !== "pending" && selected.order_status !== "new" || UNPAID_STATUSES.includes(selected.payment_status)) return;
     setCourierQuoteLoading(true);
-    void fetchAdminCourierQuote(selected.id)
+    void fetchAdminCourierQuote(selected.id, orderNumberOf(selected))
       .then((data) => setCourierQuote(data as CourierQuote))
       .catch((error) => toast.error(error instanceof Error ? error.message : "Could not calculate courier rates"))
       .finally(() => setCourierQuoteLoading(false));

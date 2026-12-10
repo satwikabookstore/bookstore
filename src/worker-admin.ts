@@ -429,7 +429,8 @@ async function listCoupons() {
 }
 
 function isUuid(value: string) {
-  return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+  // UUID version/variant bits are not relevant for routing an order.
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 }
 
 async function uploadImage(request: Request, config: PublicSupabase, token: string, bucket: string) {
@@ -783,11 +784,12 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
   if (routeOrderId && (isUuid(routeOrderId) || /^[A-Za-z0-9_-]+$/.test(routeOrderId))) {
     let id = routeOrderId;
     if (!isUuid(id)) {
-      const byOrderNumber = await rest(config, token, `orders?order_number=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+      const requestedOrderNumber = url.searchParams.get("order_number") || id;
+      const byOrderNumber = await rest(config, token, `orders?order_number=eq.${encodeURIComponent(requestedOrderNumber)}&select=id&limit=1`);
       const match = Array.isArray(byOrderNumber.data) ? byOrderNumber.data[0] as { id?: string } | undefined : undefined;
       if (match?.id && isUuid(String(match.id))) id = String(match.id);
       else {
-        const byAddressNumber = await rest(config, token, `orders?address->>order_number=eq.${encodeURIComponent(id)}&select=id&limit=1`);
+        const byAddressNumber = await rest(config, token, `orders?address->>order_number=eq.${encodeURIComponent(requestedOrderNumber)}&select=id&limit=1`);
         const addressMatch = Array.isArray(byAddressNumber.data) ? byAddressNumber.data[0] as { id?: string } | undefined : undefined;
         if (addressMatch?.id && isUuid(String(addressMatch.id))) id = String(addressMatch.id);
       }
