@@ -6,7 +6,7 @@ The private owner dashboard lives at `/admin`. It provides category and book cat
 
 1. For a fresh database, apply `000_run_all.sql`, then migrations `003`–`008` in order. Existing installations that already have `001`–`006` must apply `007_bookstore_catalog.sql` and `008_satwika_brand.sql`.
 2. Create a user under **Supabase → Authentication → Users**.
-3. Add that user's UUID to the admin allowlist:
+3. Add that user's UUID to the admin allowlist:.
 
 ```sql
 insert into public.admins (user_id)
