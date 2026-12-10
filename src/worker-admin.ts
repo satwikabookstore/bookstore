@@ -7,6 +7,7 @@ import {
   quoteShipment,
   scheduleShipmentPickup,
   trackShipment,
+  normalizedTrackingStatus,
   type ShipmozoOrder,
 } from "./lib/shipmozo";
 
@@ -564,7 +565,26 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
     for (const key of ["status", "courier", "page", "page_size"]) orderUrl.searchParams.delete(key);
     const orders = await listOrders(config, token, orderUrl);
     if (!orders.ok) return json({ ok: false, error: errorMessage(orders.data, "Could not load shipments") }, 502);
-    const all = (Array.isArray(orders.data) ? orders.data : []).filter((order) => order.shipmozo_order_id || order.awb || order.tracking_number || ["waiting_to_be_packed", "packed", "waiting_to_be_picked", "picked", "shipped", "in_transit", "out_for_delivery", "delivered"].includes(String(order.order_status)));
+    let all = (Array.isArray(orders.data) ? orders.data : []).filter((order) => order.shipmozo_order_id || order.awb || order.tracking_number || ["waiting_to_be_packed", "packed", "waiting_to_be_picked", "picked", "shipped", "in_transit", "out_for_delivery", "delivered"].includes(String(order.order_status)));
+    // Refresh provider-owned shipment states before building the workspace tabs. Otherwise
+    // a local waiting_to_be_picked row can remain visible after Shipmozo cancelled it.
+    const refreshable = all.filter((order) => order.awb && !["delivered", "rto", "cancelled"].includes(String(order.order_status)));
+    const refreshed = await Promise.all(refreshable.map(async (order) => {
+      try {
+        const tracking = await trackShipment(runtimeEnv(), String(order.awb));
+        const next = normalizedTrackingStatus(tracking, String(order.order_status));
+        if (next === String(order.order_status)) return order;
+        const saved = await rest(config, token, `orders?id=eq.${encodeURIComponent(String(order.id))}`, {
+          method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: next }),
+        });
+        return saved.ok ? { ...order, order_status: next } : order;
+      } catch (error) {
+        console.warn("[admin/shipments] Shipmozo status sync failed", order.id, error instanceof Error ? error.message : error);
+        return order;
+      }
+    }));
+    const refreshedById = new Map(refreshed.map((order) => [String(order.id), order]));
+    all = all.map((order) => refreshedById.get(String(order.id)) || order);
     const normalize = (order: OrderRow) => { const raw = String(order.order_status); if (["cancelled", "rto"].includes(raw)) return "exception"; if (raw === "delivered") return "delivered"; if (raw === "out_for_delivery") return "out_for_delivery"; if (["picked", "shipped", "in_transit"].includes(raw)) return "in_transit"; if (["packed", "waiting_to_be_picked"].includes(raw)) return "pickup_pending"; if (raw === "waiting_to_be_packed") return "ready_to_dispatch"; return "unassigned"; };
     const requested = url.searchParams.get("status"); const courier = url.searchParams.get("courier");
     const filtered = all.filter((order) => (!requested || normalize(order) === requested) && (!courier || String(order.courier || "") === courier));
@@ -965,13 +985,12 @@ export async function publicAdminResponse(request: Request, env: unknown): Promi
       }
     }
     if (action === "track" && method === "POST") {
-      const loaded = await rest(config, token, `orders?id=eq.${id}&select=awb`);
+      const loaded = await rest(config, token, `orders?id=eq.${id}&select=awb,order_status`);
       const source = Array.isArray(loaded.data) ? (loaded.data[0] as OrderRow | undefined) : undefined;
       if (!loaded.ok || !source?.awb) return json({ ok: false, error: "An AWB is required before tracking" }, 400);
       try {
         const tracking = await trackShipment(runtimeEnv(), String(source.awb));
-        const raw = String(tracking.current_status || "").toLowerCase();
-        const status = raw.includes("delivered") ? "delivered" : raw.includes("picked") ? "shipped" : raw.includes("out for delivery") || raw.includes("in transit") ? "shipped" : "waiting_to_be_picked";
+        const status = normalizedTrackingStatus(tracking, String(source.order_status || "waiting_to_be_picked"));
         const saved = await rest(config, token, `orders?id=eq.${id}&select=*,order_items(*)`, {
           method: "PATCH", headers: { Prefer: "return=representation" }, body: JSON.stringify({ order_status: status }),
         });

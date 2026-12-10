@@ -207,3 +207,25 @@ export async function trackShipment(env: unknown, awb: string) {
   const response = await request(env, `/track-order?awb_number=${encodeURIComponent(awb)}`);
   return (response.data || {}) as Row;
 }
+
+function trackingText(value: unknown): string {
+  if (value == null) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value).toLowerCase();
+  if (Array.isArray(value)) return value.map(trackingText).join(" ");
+  if (typeof value === "object") return Object.entries(value as Record<string, unknown>).map(([key, item]) => `${key} ${trackingText(item)}`).join(" ");
+  return "";
+}
+
+/** Shipmozo can return lifecycle status in a field other than current_status. */
+export function normalizedTrackingStatus(tracking: Row, fallback = "waiting_to_be_picked") {
+  const explicit = [tracking.status, tracking.order_status, tracking.shipment_status, tracking.current_status,
+    tracking.data && typeof tracking.data === "object" ? (tracking.data as Row).status : null,
+    tracking.data && typeof tracking.data === "object" ? (tracking.data as Row).order_status : null]
+    .map((value) => String(value || "").toLowerCase()).filter(Boolean);
+  const all = trackingText(tracking);
+  if (explicit.some((value) => /cancel+ed|cancel+led/.test(value)) || /\bcancel+ed|cancel+led\b/.test(all)) return "cancelled";
+  if (explicit.some((value) => value.includes("delivered")) || /\bdelivered\b/.test(all)) return "delivered";
+  if (explicit.some((value) => /rto|return/.test(value)) || /\brto\b|return to origin/.test(all)) return "rto";
+  if (explicit.some((value) => /out for delivery|in transit|picked|shipped/.test(value)) || /out for delivery|in transit|picked|shipped/.test(all)) return "shipped";
+  return fallback;
+}

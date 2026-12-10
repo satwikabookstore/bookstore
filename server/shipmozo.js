@@ -171,3 +171,21 @@ export async function trackShipmozo(awb) {
   const result = await request(`/track-order?awb_number=${encodeURIComponent(awb)}`);
   return result.data || {};
 }
+
+function trackingText(value) {
+  if (value == null) return "";
+  if (typeof value === "string" || typeof value === "number") return String(value).toLowerCase();
+  if (Array.isArray(value)) return value.map(trackingText).join(" ");
+  if (typeof value === "object") return Object.entries(value).map(([key, item]) => `${key} ${trackingText(item)}`).join(" ");
+  return "";
+}
+
+export function normalizedTrackingStatus(tracking, fallback = "waiting_to_be_picked") {
+  const explicit = [tracking.status, tracking.order_status, tracking.shipment_status, tracking.current_status, tracking.data?.status, tracking.data?.order_status].map((value) => String(value || "").toLowerCase()).filter(Boolean);
+  const all = trackingText(tracking);
+  if (explicit.some((value) => /cancel+ed|cancel+led/.test(value)) || /\bcancel+ed|cancel+led\b/.test(all)) return "cancelled";
+  if (explicit.some((value) => value.includes("delivered")) || /\bdelivered\b/.test(all)) return "delivered";
+  if (explicit.some((value) => /rto|return/.test(value)) || /\brto\b|return to origin/.test(all)) return "rto";
+  if (explicit.some((value) => /out for delivery|in transit|picked|shipped/.test(value)) || /out for delivery|in transit|picked|shipped/.test(all)) return "shipped";
+  return fallback;
+}

@@ -19,7 +19,7 @@ import {
 import { getServiceClient, hasSupabase } from "./supabase.js";
 import { createCoupon, listCoupons } from "./coupons.js";
 import { createCategory, deleteCategory, listCategories, updateCategory } from "./categoryStore.js";
-import { acceptShipmozo, cancelShipmozo, labelShipmozo, quoteShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
+import { acceptShipmozo, cancelShipmozo, labelShipmozo, normalizedTrackingStatus, quoteShipmozo, scheduleShipmozo, trackShipmozo } from "./shipmozo.js";
 import { adjustInventory, listInventory, listMovements } from "./inventoryStore.js";
 import { shippingWorkspace } from "./shippingStore.js";
 import { financeOverview, recordFinanceTransaction, recordSettlement } from "./financeStore.js";
@@ -475,8 +475,7 @@ adminRouter.post("/orders/:id/track", async (req, res) => {
     const order = await getOrder(req.params.id);
     if (!order?.awb) return res.status(400).json({ ok: false, error: "An AWB is required before tracking" });
     const tracking = await trackShipmozo(order.awb);
-    const raw = String(tracking.current_status || "").toLowerCase();
-    const order_status = raw.includes("delivered") ? "delivered" : raw.includes("rto") || raw.includes("return") ? "rto" : raw.includes("picked") || raw.includes("transit") || raw.includes("out for delivery") ? "shipped" : "waiting_to_be_picked";
+    const order_status = normalizedTrackingStatus(tracking, String(order.order_status || "waiting_to_be_picked"));
     const updated = await updateOrderAdmin(req.params.id, { order_status });
     return res.json({ ok: true, tracking, order: updated });
   } catch (err) {

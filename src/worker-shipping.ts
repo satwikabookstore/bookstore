@@ -1,4 +1,4 @@
-import { trackShipment } from "./lib/shipmozo";
+import { normalizedTrackingStatus, trackShipment } from "./lib/shipmozo";
 import { runtimeEnv } from "./worker-env";
 
 type Row = Record<string, unknown>;
@@ -11,14 +11,6 @@ function service(env: Record<string, string>) {
   const url = (env.SUPABASE_URL || env.VITE_SUPABASE_URL || "").replace(/\/$/, "");
   const key = env.SUPABASE_SERVICE_ROLE_KEY || "";
   return url && key ? { url, key } : null;
-}
-
-function statusFor(raw: unknown) {
-  const status = String(raw || "").toLowerCase();
-  if (status.includes("delivered")) return "delivered";
-  if (status.includes("rto") || status.includes("return")) return "rto";
-  if (status.includes("picked") || status.includes("transit") || status.includes("out for delivery")) return "shipped";
-  return "waiting_to_be_picked";
 }
 
 /** Cron-compatible polling endpoint because the supplied Shipmozo guide does not document webhooks. */
@@ -39,7 +31,7 @@ export async function shippingSyncResponse(request: Request, env: unknown): Prom
   for (const order of orders) {
     try {
       const tracking = await trackShipment(settings, String(order.awb));
-      const next = statusFor(tracking.current_status);
+      const next = normalizedTrackingStatus(tracking, String(order.order_status || "waiting_to_be_picked"));
       if (next === order.order_status) continue;
       await fetch(`${credentials.url}/rest/v1/orders?id=eq.${encodeURIComponent(String(order.id))}`, {
         method: "PATCH",
