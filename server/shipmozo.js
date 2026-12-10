@@ -67,10 +67,10 @@ function numeric(value) {
   if (typeof value === "number") return value;
   if (typeof value === "string") { const parsed = Number(value.replace(/[^0-9.-]/g, "")); return Number.isFinite(parsed) ? parsed : Number.NaN; }
   if (Array.isArray(value)) for (const item of value) { const parsed = numeric(item); if (Number.isFinite(parsed)) return parsed; }
-  if (value && typeof value === "object") for (const key of ["amount", "total", "value", "charge", "price", "freight", "freight_charge", "shipping_charge", "total_charge", "chargeable_amount", "final_amount", "grand_total"]) { const parsed = numeric(value[key]); if (Number.isFinite(parsed)) return parsed; }
+  if (value && typeof value === "object") for (const key of ["amount", "total", "value", "charge", "price", "freight", "freight_charge", "shipping_charge", "total_charge", "total_charges", "chargeable_amount", "final_amount", "grand_total"]) { const parsed = numeric(value[key]); if (Number.isFinite(parsed)) return parsed; }
   return Number.NaN;
 }
-function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "total_charge", "chargeable_amount", "final_amount", "grand_total", "charges", "pricing", "rate_card", "charge_details"].map((key) => numeric(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
+function cost(option) { return ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "total_charge", "total_charges", "chargeable_amount", "final_amount", "grand_total", "charges", "pricing", "rate_card", "charge_details"].map((key) => numeric(option[key])).find(Number.isFinite) ?? Number.POSITIVE_INFINITY; }
 
 function shipmentDimensions(order) {
   const items = order.order_items || order.items || [];
