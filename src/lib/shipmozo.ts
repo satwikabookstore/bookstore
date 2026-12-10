@@ -91,9 +91,15 @@ function numeric(value: unknown): number {
     const parsed = Number(value.replace(/[^0-9.-]/g, ""));
     return Number.isFinite(parsed) ? parsed : Number.NaN;
   }
+  if (Array.isArray(value)) {
+    for (const item of value) {
+      const parsed = numeric(item);
+      if (Number.isFinite(parsed)) return parsed;
+    }
+  }
   if (value && typeof value === "object") {
     const row = value as Row;
-    for (const key of ["amount", "total", "value", "charge", "price"]) {
+    for (const key of ["amount", "total", "value", "charge", "price", "freight", "freight_charge", "shipping_charge", "total_charge", "chargeable_amount", "final_amount", "grand_total"]) {
       const parsed = numeric(row[key]);
       if (Number.isFinite(parsed)) return parsed;
     }
@@ -101,7 +107,7 @@ function numeric(value: unknown): number {
   return Number.NaN;
 }
 function courierCost(option: Row) {
-  for (const key of ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "charges", "pricing"]) {
+  for (const key of ["total_amount", "total", "rate", "freight_charge", "shipping_charge", "amount", "cost", "freight", "shipping_cost", "courier_charge", "total_charge", "chargeable_amount", "final_amount", "grand_total", "charges", "pricing", "rate_card", "charge_details"]) {
     const value = numeric(option[key]);
     if (Number.isFinite(value)) return value;
   }
